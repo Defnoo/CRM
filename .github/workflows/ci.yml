@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: crm
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d crm"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      # Alleen voor de tijdelijke CI-database.
+      DATABASE_URL_ADMIN: postgresql://postgres:postgres@localhost:5432/crm
+      CRM_OWNER_PASSWORD: crm_owner_ci
+      CRM_APP_PASSWORD: crm_app_ci
+      DATABASE_URL_MIGRATE: postgresql://crm_owner:crm_owner_ci@localhost:5432/crm
+      DATABASE_URL: postgresql://crm_app:crm_app_ci@localhost:5432/crm
+      APP_ENV: test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Afhankelijkheden installeren (incl. prisma generate)
+        run: npm ci
+
+      - name: Databaserollen instellen
+        run: npm run db:setup
+
+      - name: Migraties toepassen als crm_owner
+        run: npm run db:deploy
+
+      - name: Lint (incl. tenantregels)
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Opmaak
+        run: npm run format:check
+
+      - name: Unit- en integratietests
+        run: npm test
+
+      - name: Productiebuild
+        run: npm run build
+
+      - name: Playwright-browser installeren
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E-tests
+        run: npm run test:e2e
+
+      - name: Playwright-rapport bewaren bij een fout
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7

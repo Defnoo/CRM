@@ -1,0 +1,11 @@
+// Basisschema. De modellen staan per domein in aparte bestanden in deze map
+// (auth.prisma, lead.prisma, ...) en komen vanaf fase V1. Zie ARCHITECTURE.md §1.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}

@@ -1,0 +1,130 @@
+# CLAUDE.md — Lead-CRM
+
+Multi-tenant lead-CRM voor een leadgeneratie-consultant die voor meerdere klantbedrijven werkt. Elke klant is een volledig gescheiden organisatie.
+
+- **Wat en waarom:** `PRD-CRM-leadgeneratie.md`
+- **Hoe (bindend):** `ARCHITECTURE.md`. Bij twijfel of tegenspraak wint `ARCHITECTURE.md` (§0.1 bevat de besluiten van 21 december 2026). Wijkt iets af van beide, stop dan en vraag het.
+
+## Werkwijze
+
+- Bouw **fase voor fase** volgens `ARCHITECTURE.md` §5.2 (V0 t/m V6). Begin pas aan een volgende fase als de "klaar als" van de huidige fase gehaald is, en sluit elke fase af met een deploy naar Railway en een korte demo.
+- Bouw **alleen wat in versie 1 zit.** Alles uit "Wat versie 1 bewust niet doet" (§5.2) en de N-fases (§5.4) bouw je niet "alvast", ook niet als het klein lijkt. Het datamodel is wel al voorbereid (§5.3).
+- Loopt een fase uit, gebruik dan de **schraplijst** in §5.2 in plaats van stilletjes scope te laten vallen. Meld wat er geschrapt is.
+- De open keuzes in §7.6 zijn besloten: overal de aanbeveling.
+- **Tot en met N1 (2FA) alleen testdata in productie.** Nooit echte klant- of leadgegevens importeren of seeden.
+- Na elke fase: committen en pushen, en de opdrachtgever laten zien wat er te testen is (url, testaccounts, stappen).
+- Versies opzoeken met Context7 en de versie in de vraag noemen (Next.js 16, Prisma 7, Better Auth 1.x, dnd-kit). Niet op geheugen vertrouwen.
+
+## Taal
+
+- **UI-teksten in het Nederlands** (labels, meldingen, foutmeldingen, lege toestanden). Nooit een stacktrace in de UI.
+- **Code, database, bestandsnamen en commits in het Engels.**
+- Uitzondering: **routemappen zijn Nederlands**, omdat het url's zijn (`/o/[orgSlug]/taken`, `/instellingen/leden`).
+
+| UI (NL) | Code (EN) |
+|---|---|
+| Organisatie / klant | Organization |
+| Lid · Eigenaar / Lid – mag bewerken / Alleen lezen | Member · owner / editor / viewer |
+| Fase (status) | PipelineStage (`stageId`) |
+| Bron | source |
+| Contactmoment | Activity |
+| Interne notitie | Activity met `visibility = 'OWNERS'` |
+| Taak / follow-up | Task |
+| Prullenbak | soft delete (`deletedAt`) |
+
+## Tenantregels (niet onderhandelbaar)
+
+1. **Bedrijfsdata wordt nooit opgevraagd zonder organisatiecontext.** Elke pagina onder `/o/[orgSlug]` gebruikt `requireOrgPage`, elke Server Action `orgAction`. Code buiten `src/server/context/` maakt nooit zelf een context.
+2. **De organisatie komt uit de url, de autorisatie uit de database.** Het lidmaatschap wordt bij elke request vers gelezen. `session.activeOrganizationId` van Better Auth wordt nergens gebruikt. Roep de organisatie-API van Better Auth altijd aan met een expliciet `organizationId` uit de context.
+3. **`organizationId` uit een payload wordt nooit gebruikt.** Elk gerelateerd id (stageId, ownerId, assigneeId, tagIds, leadId) wordt binnen de context-organisatie opgezocht voordat het wordt opgeslagen.
+4. **De kale Prisma-client** (`src/server/db/client.ts`) mag alleen worden geïmporteerd door `src/server/context/`, `src/server/auth/` en `src/server/system/`. ESLint dwingt dat af. Omzeil de regel nooit met een `eslint-disable`.
+5. **Geen `$queryRaw`/`$executeRaw`.** Getypeerde SQL (`prisma/sql/`, via `ctx.sql`) alleen in `src/server/metrics/` en `src/server/search/`, altijd met `organizationId` als parameter.
+6. **Geen lid of onbekende organisatie → 404**, nooit 403 (het bestaan van een organisatie mag niet uitlekken). Te weinig rechten als lid → 403 of een foutresultaat.
+7. **Rechten staan alleen in `src/server/auth/permissions.ts`** en worden op de server gecontroleerd. Knoppen verbergen in de UI is gemak, geen beveiliging.
+8. **Interne notities** (`visibility = 'OWNERS'`) komen nooit bij een editor of viewer terecht: filter in de query, plus de RLS-policy als die er is.
+9. **`proxy.ts`** doet alleen redirects, nooit autorisatie.
+
+## Lagen en schrijfroutes
+
+```text
+pagina (Server Component) → server/<domein>/queries.ts
+formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx.db + ctx.record
+```
+
+- `service.ts` kent geen Next.js: geen `cookies()`, `headers()` of `redirect()`. Alleen `ctx` + invoer. (Later roepen workers en een API dezelfde services aan.)
+- **Eén schrijfroute per domeinactie.** Een lead aanmaken gaat altijd via `createLead`/`upsertLeadByEmail`, een fasewissel altijd via `changeLeadStage`, of het nu uit de dialoog, het bord, de lijst of de import komt.
+- Elke schrijfactie legt **in dezelfde transactie** via `ctx.record` een auditregel, waar nodig een tijdlijnregel (`Activity` type `SYSTEM`) en een `OutboxEvent` vast.
+- Elke nieuwe lead krijgt een eerste `LeadStageEvent` (`fromStageId = NULL`) met de juiste `source` (`USER`, `BULK`, `IMPORT`, `FORM`, `SYSTEM`, `API`).
+- Bestanden in `src/server/` beginnen met `import "server-only"`. `src/lib/` en `permissions.ts` zijn client-veilig.
+
+## Dataconventies
+
+- Id's: text, UUIDv7 (of cuid2 als Prisma 7 geen `uuid(7)` heeft). Overal hetzelfde type.
+- Tijden in UTC (`timestamptz`), tonen in de tijdzone van de organisatie (standaard Europe/Amsterdam). `Task.dueDate`/`dueTime` zijn kalenderwaarden.
+- Week = maandag t/m zondag. "Vandaag/achterstallig" volgens `src/lib/dates`.
+- Geld in centen (`valueCents`), EUR, getoond als `€ 12.500`. Datums als `21 dec 2026`.
+- Koppelingen tussen bedrijfstabellen zijn samengesteld: `(organizationId, xId)` (als de proef in V1 slaagt; zie `ARCHITECTURE.md` §2.2).
+- Samengestelde indexen beginnen met `organizationId`.
+- Soft delete alleen op `Lead`. `Pipeline`, `PipelineStage`, `LostReason` (en later `LeadForm`) worden gearchiveerd, nooit hard verwijderd.
+- `LeadStageEvent`, `AuditLog`, `OutboxEvent` zijn append-only.
+- Verwijderacties: `NO ACTION` (niet `RESTRICT`), en geen `SET NULL` op samengestelde FK's.
+
+## Auth in versie 1 (geen e-mail)
+
+- Geen zelfregistratie (`disableSignUp`), geen e-mailverificatie, geen Resend.
+- De platform-admin maakt accounts aan met een **door het systeem gegenereerd tijdelijk wachtwoord** dat één keer wordt getoond. `user.mustChangePassword = true` → alles behalve `/wachtwoord-wijzigen` en uitloggen wordt geblokkeerd tot het wachtwoord is gewijzigd.
+- "Wachtwoord vergeten" = de consultant reset het wachtwoord (nieuw tijdelijk wachtwoord, sessies ingetrokken).
+- Het tijdelijke wachtwoord nooit loggen of leesbaar opslaan.
+
+## Tests (een functie is pas af met een test)
+
+- **Isolatietest-registry** (`tests/integration/isolation/`): elk bedrijfsmodel staat erin. Met context A de records van B lezen, wijzigen, verwijderen of koppelen → nul rijen of een fout. CI faalt als een model met `organizationId` ontbreekt.
+- **Roltests:** elke Server Action × elke rol, ook via een directe aanroep (viewer → geweigerd).
+- **E2E (Playwright):** url van een lead/taak/instelling van organisatie B als gebruiker van A → 404.
+- Rekenregels (datums, dashboardgetallen, import-parsing, `switchTargetPath`) krijgen unit-tests met vaste testdata.
+- Geen persoonsgegevens (e-mail, telefoon) in logs.
+
+## Bekende beperkingen van versie 1 (bewust, niet "repareren")
+
+1. **Fasevolgorde of meetpunt wijzigen verandert oude cijfers.** Er worden geen snapshots bewaard (besluit 21 december 2026).
+2. **Fase-events met `source = IMPORT` tellen niet mee in "voor het eerst bereikt"/periodecijfers**, wel in momentopnames.
+3. Geen e-mail; wachtwoordherstel via de consultant.
+4. Verwijderde leads zijn alleen via "Ongedaan maken" in de toast te herstellen; de data blijft in de database.
+5. Als de proef in V1 mislukt: geen RLS in versie 1, en klantmedewerkers krijgen pas toegang als RLS er is.
+6. Dubbelen bij import worden alleen overgeslagen.
+7. Geen staging, geen 2FA, vaste standaardfases, initialen in plaats van logo's.
+
+Volledige lijst met gevolgen: `ARCHITECTURE.md` §7.5.
+
+## Stack (vastgezet)
+
+Node.js 24 · Next.js 16 (App Router) · React 19 · TypeScript strict · **Prisma 7** (`prisma@7`, `@prisma/client@7`, `@prisma/adapter-pg@7`; niet upgraden naar 8) · PostgreSQL · Better Auth (`organization`, `admin`) · shadcn/ui (Radix) · Tailwind v4 · TanStack Table/Query · nuqs · @dnd-kit/core + sortable · fractional-indexing · Papa Parse · Zod 4 · date-fns + @date-fns/tz · libphonenumber-js · Recharts via shadcn charts · Vitest · Playwright.
+
+Hosting: Railway Hobby, één omgeving `production`, **regio EU West (Amsterdam), verplicht vanwege de AVG**, services `web` + Postgres. De app verbindt als `crm_app` (`DATABASE_URL`), migraties draaien als `crm_owner` (`DATABASE_URL_MIGRATE`). Nooit als `postgres`.
+
+## Next.js 16.5 (let op, wijkt af van oudere kennis)
+
+- Lees bij twijfel de meegeleverde documentatie in `node_modules/next/dist/docs/` (zie ook `AGENTS.md`).
+- `cacheComponents` en `partialPrefetching` staan aan. Data is standaard dynamisch. Wie `cookies()`, `headers()` of de database leest buiten `<Suspense>` krijgt een buildfout. Layouts die de sessie of organisatie controleren, zetten `export const instant = false` en doen de check vóór er gestreamd wordt: alleen dan geeft `notFound()` een echte 404.
+- `proxy.ts` (voorheen middleware). `forbidden()` vereist `experimental.authInterrupts` (staat aan).
+- GET-route handlers worden geprerenderd, tenzij ze `await connection()` aanroepen.
+
+## Commando's
+
+| Commando | Wat |
+|---|---|
+| `docker compose up -d` | Lokale Postgres starten |
+| `npm run db:setup -- --allow-createdb` | Rollen `crm_owner`/`crm_app` aanmaken (eenmalig, idempotent) |
+| `npm run db:migrate` | Nieuwe migratie maken en toepassen (lokaal, als `crm_owner`) |
+| `npm run db:deploy` | Migraties toepassen (CI/Railway) |
+| `npm run dev` | Ontwikkelserver |
+| `npm run lint` · `npm run typecheck` · `npm run format:check` | Controles (lint bewaakt de tenantregels) |
+| `npm test` | Vitest (unit + integratie) |
+| `npm run build` · `npm run start` | Productiebuild en standalone-server |
+| `npm run test:e2e` | Playwright tegen de productiebuild (eerst `npm run build`) |
+
+Railway-inrichting: `docs/railway.md` (geen `railway.json`, zie `ARCHITECTURE.md` §6.4).
+
+## Geheimen
+
+Alleen in Railway-variabelen of een lokale `.env` (staat in `.gitignore`). `.env.example` zonder waarden. Nooit wachtwoorden, sleutels of klantdata committen.
