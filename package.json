@@ -19,7 +19,8 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed/index.ts",
     "db:seed:dev": "tsx --conditions=react-server prisma/seed/dev.ts",
-    "db:release": "npm run db:deploy && npm run db:seed",
+    "db:seed:demo": "tsx --conditions=react-server prisma/seed/dev.ts --live",
+    "db:release": "npm run db:deploy && npm run db:seed && npm run db:seed:demo",
     "postinstall": "prisma generate",
     "job:cleanup": "tsx --conditions=react-server scripts/jobs/daily-cleanup.ts",
     "backup:r2": "node scripts/setup-r2-backup.mjs"

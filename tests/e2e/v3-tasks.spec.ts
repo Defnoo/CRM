@@ -61,6 +61,7 @@ test("dagstart: taak openen, bellen, loggen, follow-up plannen en afvinken", asy
   await expect(page.getByLabel("Lead (optioneel)")).toHaveText(lead);
   await page.getByLabel("Datum").fill(addDays(today("Europe/Amsterdam"), -2));
   await page.getByRole("button", { name: "Opslaan", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0); // opgeslagen; eerder weggaan breekt het opslaan af
   await page.goto(`${ORG}/leads?zoek=${lead}`);
   await expect(page.getByRole("row", { name: new RegExp(lead) }).getByText("(te laat)")).toHaveCount(1);
 });

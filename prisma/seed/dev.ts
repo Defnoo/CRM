@@ -2,6 +2,9 @@
  * Demo-gegevens voor lokaal gebruik: 3 organisaties, 3 accounts en 300 verzonnen leads met historie.
  * `npm run db:seed:dev` (of met een ander aantal: `npm run db:seed:dev -- 10000`).
  * Werkt alleen op localhost. Bestaan de demo-organisaties al, dan komen er hooguit ontbrekende demotaken bij.
+ *
+ * Voor een demo op de live site: met SEED_DEMO=true zet de deploy (`npm run db:seed:demo`) dezelfde organisaties
+ * klaar voor de bestaande beheerder. De demo-accounts komen daar nooit, want hun wachtwoord staat in de code.
  */
 import "dotenv/config";
 import { hashPassword, symmetricEncrypt } from "better-auth/crypto";
@@ -174,6 +177,7 @@ async function seedLeads(organizationId: string, owners: string[], count: number
   await basePrisma().$transaction(
     async (tx) => {
       await setTenant(tx, { organizationId, role: "owner" });
+      if (await tx.lead.findFirst({ select: { id: true } })) return;
       const tags = await tx.tag.createManyAndReturn({
         data: TAGS.map(([name, color]) => ({ organizationId, name, color })),
         select: { id: true },
@@ -256,7 +260,29 @@ async function seedTasks(organizationId: string, random: Random) {
   });
 }
 
+/** Alleen organisaties, leads en taken, met de beheerder als enige eigenaar. Vaker draaien kan geen kwaad. */
+async function seedForAdmin() {
+  if (process.env.SEED_DEMO !== "true") return;
+  const admin = await basePrisma().user.findFirst({
+    where: { role: "admin" },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+  if (!admin) {
+    console.log("Demo-seed: er is nog geen beheerder, niets gedaan.");
+    return;
+  }
+  for (const [index, { name, slug, share }] of DEMO_ORGANIZATIONS.entries()) {
+    const existing = await basePrisma().organization.findUnique({ where: { slug }, select: { id: true } });
+    const { id } = existing ?? (await provisionOrganization({ name, slug, ownerUserId: admin.id }));
+    await seedLeads(id, [admin.id], Math.round(300 * share), createRandom(index + 1));
+    await seedTasks(id, createRandom(index + 100));
+  }
+  console.log("Demo-seed: demo-organisaties staan klaar. Verwijder nu SEED_DEMO.");
+}
+
 async function main() {
+  if (process.argv[2] === "--live") return seedForAdmin();
   const { hostname } = new URL(process.env.DATABASE_URL ?? "postgres://ontbreekt");
   if (!["localhost", "127.0.0.1"].includes(hostname)) {
     throw new Error("Demo-gegevens zijn alleen voor een lokale database.");

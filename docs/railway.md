@@ -61,6 +61,10 @@ De app mag nooit als `postgres` verbinden: een superuser omzeilt RLS.
 3. Log in, kies meteen een eigen wachtwoord en stel tweestapsverificatie in met een authenticator-app. **Bewaar de herstelcodes**, bijvoorbeeld in je wachtwoordmanager.
 4. **Verwijder daarna `SEED_ADMIN_PASSWORD`.** De seed doet niets meer zodra er een beheerder is.
 
+### Demogegevens op de live site
+
+Zet bij `web` de variabele `SEED_DEMO` = `true`. De eerstvolgende deploy zet dan drie verzonnen organisaties met samen 300 leads en taken klaar, met de beheerder als eigenaar. Er komen geen demo-accounts bij, want hun wachtwoord staat in de openbare code. De deploylog meldt "Demo-seed: demo-organisaties staan klaar." **Verwijder daarna `SEED_DEMO`.**
+
 ### Beheerder kan niet meer inloggen
 
 Wachtwoord vergeten, of telefoon én herstelcodes kwijt:
