@@ -72,6 +72,18 @@ export async function listTasks(ctx: OrgContext, options: { tab: TaskTab; onlyMi
   };
 }
 
+/** Voor het dashboard: de taken van iedereen die vandaag of eerder af moeten zijn. */
+export async function getTaskSummary(ctx: OrgContext, limit: number) {
+  const date = today(ctx.organization.timezone);
+  const scoped = (tab: OpenTaskTab) => ({ AND: [visibleTasks, openWhere(tab, date)] });
+  const [dueToday, overdue, overdueTasks] = await Promise.all([
+    ctx.db.task.count({ where: scoped("vandaag") }),
+    ctx.db.task.count({ where: scoped("achterstallig") }),
+    ctx.db.task.findMany({ where: scoped("achterstallig"), orderBy: byDue, take: limit, select: taskSelect }),
+  ]);
+  return { dueToday, overdue, overdueTasks: overdueTasks.map(toItem) };
+}
+
 /** Voor het profiel: alle openstaande taken van een lead. */
 export async function listLeadTasks(ctx: OrgContext, leadId: string) {
   const tasks = await ctx.db.task.findMany({

@@ -36,7 +36,9 @@ test("beheerder richt twee klanten in; een klantmedewerker ziet alleen de eigen 
   await expect(admin.getByLabel("Url-naam")).toHaveValue("bakkerij-jansen-zn");
   await admin.getByRole("button", { name: "Aanmaken" }).click();
   await expect(admin).toHaveURL(/\/o\/bakkerij-jansen-zn\/dashboard$/);
-  await expect(admin.getByRole("list", { name: "Fases" }).getByRole("listitem")).toHaveText([
+  await expect(admin.getByText("Nog geen leads")).toBeVisible();
+  await admin.getByRole("link", { name: "Pipeline" }).click();
+  await expect(admin.getByRole("region", { name: "Kanbanbord" }).getByRole("heading")).toContainText([
     "Nieuw",
     "Benaderd",
     "Reactie",

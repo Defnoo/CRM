@@ -72,6 +72,7 @@ formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx
 - `LeadStageEvent`, `AuditLog`, `OutboxEvent` zijn append-only. Een nieuwe append-only-tabel: `REVOKE UPDATE, DELETE` in de migratie én toevoegen aan `APPEND_ONLY_TABLES` in `scripts/db-setup-roles.ts`.
 - Tekst van contactmomenten nooit in audit of outbox; outbox bevat alleen id's en codes.
 - Wat een importrij nieuw, dubbel of fout maakt staat alleen in `src/lib/import/rows.ts`; browser en server gebruiken dezelfde functie.
+- Wat een kengetal betekent staat alleen in `src/server/metrics/definitions.ts`; dashboard en leadlijst gebruiken dezelfde filters. Periodes komen uit `src/lib/periods.ts`.
 - Verwijderacties: `NO ACTION` (niet `RESTRICT`), en geen `SET NULL` op samengestelde FK's.
 
 ## Auth in versie 1 (geen e-mail)
@@ -105,7 +106,7 @@ Volledige lijst met gevolgen: `ARCHITECTURE.md` §7.5.
 
 ## Stack (vastgezet)
 
-Node.js 24 · Next.js 16 (App Router) · React 19 · TypeScript strict · **Prisma 7** (`prisma@7`, `@prisma/client@7`, `@prisma/adapter-pg@7`; niet upgraden naar 8) · PostgreSQL · Better Auth (`organization`, `admin`) · shadcn/ui (Radix) · Tailwind v4 · TanStack Table/Query · nuqs · @dnd-kit/core + sortable · fractional-indexing · Papa Parse · Zod 4 · date-fns + @date-fns/tz · libphonenumber-js · Recharts via shadcn charts · Vitest · Playwright.
+Node.js 24 · Next.js 16 (App Router) · React 19 · TypeScript strict · **Prisma 7** (`prisma@7`, `@prisma/client@7`, `@prisma/adapter-pg@7`; niet upgraden naar 8) · PostgreSQL · Better Auth (`organization`, `admin`) · shadcn/ui (Radix) · Tailwind v4 · TanStack Table/Query · nuqs · @dnd-kit/core + sortable · fractional-indexing · Papa Parse · Zod 4 · date-fns + @date-fns/tz · libphonenumber-js · Recharts via shadcn charts (pas vanaf N3) · Vitest · Playwright.
 
 Hosting: Railway Hobby, één omgeving `production`, **regio EU West (Amsterdam), verplicht vanwege de AVG**, services `web` + Postgres. De app verbindt als `crm_app` (`DATABASE_URL`), migraties draaien als `crm_owner` (`DATABASE_URL_MIGRATE`). Nooit als `postgres`.
 

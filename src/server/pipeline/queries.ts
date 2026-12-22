@@ -14,11 +14,11 @@ export function listStages(ctx: OrgContext) {
   });
 }
 
-/** Het kanbanbord: per fase de eerste kaarten en het totaal. De filters op fase en volgende stap gelden hier niet. */
+/** Het kanbanbord: per fase de eerste kaarten en het totaal. Alleen de filters die boven het bord staan gelden. */
 export async function getBoard(ctx: OrgContext, filters: LeadFilters, limits: Record<string, number>) {
   const { timezone } = ctx.organization;
   const date = today(timezone);
-  const filter = leadWhere({ ...filters, fase: [], stap: null });
+  const filter = leadWhere({ ...filters, fase: [], stap: null, binnengekomen: null, gewonnen: null }, timezone);
   const closedSince = new Date(Date.now() - CLOSED_DAYS * 86_400_000);
 
   const columns = (await listStages(ctx)).map(async (stage): Promise<BoardColumn> => {

@@ -812,6 +812,19 @@ Uitgangspunt: na fase V5 kan de consultant (en eventueel een klantmedewerker) er
 - Gemeten (lokaal): 1.000 rijen in ongeveer 3 seconden; 10.000 rijen van samen 8,6 MB in 11 seconden.
 - `docs/voorbeeld-import.csv` is een testbestand (Windows-1252, 945 nieuw, 50 dubbel, 5 fout) en wordt ook door de tests gebruikt.
 
+**Zo is V6 gebouwd (22 december 2026), met de afwijkingen van dit document:**
+
+- **De definities staan op één plek:** `src/server/metrics/definitions.ts` (`receivedIn`, `wonIn`). Het dashboard telt ermee en de leadlijst filtert ermee (`?binnengekomen=maand`, `?gewonnen=week`), dus een tegel en de lijst erachter geven altijd hetzelfde aantal.
+- **Gewonnen = voor het eerst in een `WON`-fase**, zonder import-events. Een lead die later is heropend blijft meetellen in de periode waarin hij gewonnen is; opnieuw winnen telt niet nog een keer. Een verwijderde lead telt nergens mee.
+- **Vergelijken gaat met dezelfde dagen ervoor:** 1 t/m 22 december met 1 t/m 22 november, maandag t/m woensdag met die van vorige week. Een halve maand staat zo niet naast een hele. De regels staan in `src/lib/periods.ts`.
+- **Geen Recharts** (afwijking van §6): beide grafieken zijn liggende staven waarvan elke regel een link is en zijn eigen aantal toont (`BarList`). Dat is gewone HTML, leesbaar met een schermlezer en zonder extra JavaScript-bibliotheek. Recharts komt pas met de weekgrafiek (N3).
+- **Geen TypedSQL.** Deze cijfers zijn in Prisma uit te drukken; TypedSQL vraagt een database tijdens de build en komt pas in N3.
+- **Taken op het dashboard zijn die van iedereen**, met de naam erbij. De badge in de zijbalk telt alleen je eigen taken.
+- **"Leads per fase" telt alle leads**, ook alle gewonnen en verloren, los van de periode.
+- De foutpagina's halen de gegevens nu echt opnieuw op (`retry` in plaats van `reset`), en `global-error.tsx` vangt een fout in de root-layout in het Nederlands op.
+- `tests/e2e/live-flow.spec.ts` loopt alle hoofdflows door, lokaal en met een account ook tegen productie (`docs/railway.md` §4).
+- Gemeten met 10.000 leads (mediaan, lokaal): dashboard 14–26 ms, lijst achter "Gewonnen" 47 ms. De cijfers op de demo-gegevens zijn gelijk aan een losse SQL-telling.
+
 ### 5.3 Welke tabellen wanneer
 
 Het datamodel uit §1 ligt vast. Kolommen op tabellen die in versie 1 bestaan, komen er **allemaal** meteen in (ook `customFields`, `importJobId`, `deletedAt`/`deletedById`, `visibility`, `source` op `LeadStageEvent`, `recurrenceRule`). Tabellen voor latere functies worden pas aangemaakt als de functie komt. Dat is altijd iets toevoegen, nooit iets ombouwen (zie keuze 3 in §7.6).

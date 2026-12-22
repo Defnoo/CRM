@@ -65,7 +65,15 @@ De app mag nooit als `postgres` verbinden: een superuser omzeilt RLS.
 
 - `https://<domein>/api/health` geeft `{"status":"ok","database":"ok","databaseRole":"crm_app"}`.
 - De deploylog toont dat de pre-deploy (`prisma migrate deploy`) geslaagd is.
-- Optioneel tegen productie: `$env:E2E_BASE_URL="https://<domein>"; npm run test:e2e`.
+- Rooktest tegen productie: `$env:E2E_BASE_URL="https://<domein>"; npm run test:e2e`. Die maakt niets aan.
+- **Alle hoofdflows tegen productie:** maak eerst een testorganisatie en een eigen wachtwoord (niet het tijdelijke). Draai dan het volgende in PowerShell. De test maakt twee leads aan en verwijdert ze weer.
+
+  ```powershell
+  $env:E2E_BASE_URL="https://<domein>"; $env:E2E_ORG="<url-naam>"; $env:E2E_EMAIL="<e-mailadres>"
+  $env:E2E_PASSWORD=[Net.NetworkCredential]::new("", (Read-Host "Wachtwoord" -AsSecureString)).Password
+  npm run test:e2e
+  Remove-Item Env:E2E_*
+  ```
 
 ## 5. Back-ups
 

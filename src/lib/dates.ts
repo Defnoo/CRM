@@ -75,6 +75,41 @@ export function endOfWeek(date: DateString): DateString {
   return addDays(date, (7 - toUtc(date).getUTCDay()) % 7);
 }
 
+/** De maandag van de week waarin de datum valt. */
+export function startOfWeek(date: DateString): DateString {
+  return addDays(endOfWeek(date), -6);
+}
+
+export function startOfMonth(date: DateString): DateString {
+  return `${date.slice(0, 7)}-01`;
+}
+
+/** Dezelfde dag een aantal maanden verder; bestaat die niet (31 februari), dan de laatste dag van die maand. */
+export function addMonths(date: DateString, months: number): DateString {
+  const result = toUtc(startOfMonth(date));
+  result.setUTCMonth(result.getUTCMonth() + months);
+  const firstDay = result.toISOString().slice(0, 10);
+  result.setUTCMonth(result.getUTCMonth() + 1);
+  const lastDay = addDays(result.toISOString().slice(0, 10), -1);
+  return `${firstDay.slice(0, 8)}${pad(Math.min(Number(date.slice(8)), Number(lastDay.slice(8))))}`;
+}
+
+/** Het tijdstip waarop een dag begint in de organisatie. */
+export function startOfDay(date: DateString, timeZone: string): Date {
+  return fromDateTimeInput(`${date}T00:00`, timeZone)!;
+}
+
+/** "1 t/m 22 dec", "23 nov t/m 22 dec" of "22 dec"; met jaartallen als die verschillen. */
+export function formatDayRange(from: DateString, to: DateString): string {
+  const [[fromYear, fromMonth, fromDay], [toYear, toMonth, toDay]] = [from, to].map((date) =>
+    formatDate(toUtc(date), "UTC").split(" ").reverse(),
+  );
+  const end = `${toDay} ${toMonth}`;
+  if (fromYear !== toYear) return `${fromDay} ${fromMonth} ${fromYear} t/m ${end} ${toYear}`;
+  if (from === to) return end;
+  return fromMonth === toMonth ? `${fromDay} t/m ${end}` : `${fromDay} ${fromMonth} t/m ${end}`;
+}
+
 /** "wo 23 dec 2026" */
 export function formatDay(date: DateString): string {
   return `${WEEKDAYS[toUtc(date).getUTCDay()]} ${formatDate(toUtc(date), "UTC")}`;

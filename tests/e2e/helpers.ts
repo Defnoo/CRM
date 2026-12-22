@@ -36,8 +36,8 @@ export async function choose(page: Page, label: string, option: string) {
 }
 
 /** Voegt een lead toe via de dialoog en opent het profiel. */
-export async function addLead(page: Page, firstName: string, email = "") {
-  await page.goto(`${ORG}/leads`);
+export async function addLead(page: Page, firstName: string, email = "", org = ORG) {
+  await page.goto(`${org}/leads`);
   await page.getByRole("banner").getByRole("button", { name: "Lead", exact: true }).click();
   await page.getByLabel("Voornaam").fill(firstName);
   await page.getByLabel("E-mail").fill(email);

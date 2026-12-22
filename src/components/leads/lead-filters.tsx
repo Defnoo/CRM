@@ -15,6 +15,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { hasLeadFilters, leadFilterParsers } from "@/lib/lead-filters";
 import { LEAD_SOURCES, SOURCE_LABELS, type LeadSource } from "@/lib/leads";
+import { PERIOD_LABELS } from "@/lib/periods";
+
+/** Filters die alleen het dashboard zet. Hier zijn ze te zien en weg te halen. */
+const PERIOD_FILTERS = { binnengekomen: "Binnengekomen", gewonnen: "Gewonnen" } as const;
 
 function MultiFilter({
   label,
@@ -57,6 +61,18 @@ function MultiFilter({
     </DropdownMenu>
   );
 }
+
+const NO_FILTERS = {
+  zoek: null,
+  fase: null,
+  bron: null,
+  eigenaar: null,
+  tag: null,
+  stap: null,
+  binnengekomen: null,
+  gewonnen: null,
+  pagina: null,
+};
 
 /** Filters boven de leadlijst en (`isBoard`) het kanbanbord, dat de fases al als kolommen toont. */
 export function LeadFilters({ isBoard = false }: { isBoard?: boolean }) {
@@ -129,11 +145,20 @@ export function LeadFilters({ isBoard = false }: { isBoard?: boolean }) {
           Zonder volgende stap
         </Button>
       )}
+      {!isBoard &&
+        (["binnengekomen", "gewonnen"] as const).map((key) => {
+          const period = filters[key];
+          if (!period) return null;
+          const label = `${PERIOD_FILTERS[key]}: ${PERIOD_LABELS[period].toLowerCase()}`;
+          return (
+            <Button key={key} variant="secondary" title="Filter weghalen" onClick={() => change({ [key]: null })}>
+              {label}
+              <XIcon aria-label="weghalen" />
+            </Button>
+          );
+        })}
       {isFiltered && (
-        <Button
-          variant="ghost"
-          onClick={() => change({ zoek: null, fase: null, bron: null, eigenaar: null, tag: null, stap: null })}
-        >
+        <Button variant="ghost" onClick={() => setFilters(NO_FILTERS)}>
           <XIcon />
           Filters wissen
         </Button>

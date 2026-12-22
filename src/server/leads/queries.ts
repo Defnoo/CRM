@@ -3,7 +3,9 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { LeadFilters, LeadSort } from "@/lib/lead-filters";
 import { today } from "@/lib/dates";
 import { leadName } from "@/lib/leads";
+import { periodRange } from "@/lib/periods";
 import type { OrgContext } from "@/server/context/org-context";
+import { receivedIn, wonIn } from "@/server/metrics/definitions";
 import { fromDbDate, fromDbTime } from "@/server/tasks/due";
 
 export const LEADS_PER_PAGE = 50;
@@ -25,7 +27,9 @@ export const withoutNextStep = {
   tasks: { none: { completedAt: null } },
 } satisfies Prisma.LeadWhereInput;
 
-export function leadWhere(filters: LeadFilters): Prisma.LeadWhereInput {
+export function leadWhere(filters: LeadFilters, timezone: string): Prisma.LeadWhereInput {
+  const { binnengekomen, gewonnen } = filters;
+  const date = today(timezone);
   return {
     AND: searchFilter(filters.zoek),
     ...(filters.fase.length > 0 ? { stageId: { in: filters.fase } } : {}),
@@ -33,6 +37,8 @@ export function leadWhere(filters: LeadFilters): Prisma.LeadWhereInput {
     ...(filters.eigenaar.length > 0 ? { ownerId: { in: filters.eigenaar } } : {}),
     ...(filters.tag.length > 0 ? { tags: { some: { tagId: { in: filters.tag } } } } : {}),
     ...(filters.stap === "geen" ? withoutNextStep : {}),
+    ...(binnengekomen ? receivedIn(periodRange(binnengekomen, date), timezone) : {}),
+    ...(gewonnen ? wonIn(periodRange(gewonnen, date), timezone) : {}),
   };
 }
 
@@ -62,7 +68,7 @@ export function toNextTask([task]: { title: string; dueDate: Date; dueTime: Date
 }
 
 export async function listLeads(ctx: OrgContext, filters: LeadFilters) {
-  const where = leadWhere(filters);
+  const where = leadWhere(filters, ctx.organization.timezone);
   const total = await ctx.db.lead.count({ where });
   const pageCount = Math.max(1, Math.ceil(total / LEADS_PER_PAGE));
   const page = Math.min(Math.max(1, filters.pagina), pageCount);
