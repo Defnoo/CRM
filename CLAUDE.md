@@ -63,7 +63,8 @@ formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx
 - Tijden in UTC (`timestamptz`), tonen in de tijdzone van de organisatie (standaard Europe/Amsterdam). `Task.dueDate`/`dueTime` zijn kalenderwaarden.
 - Week = maandag t/m zondag. "Vandaag/achterstallig" volgens `src/lib/dates`.
 - Geld in centen (`valueCents`), EUR, getoond als `€ 12.500`. Datums als `21 dec 2026`.
-- Koppelingen tussen bedrijfstabellen zijn samengesteld: `(organizationId, xId)` (als de proef in V1 slaagt; zie `ARCHITECTURE.md` §2.2).
+- Koppelingen tussen bedrijfstabellen zijn samengesteld: `(organizationId, xId)`.
+- **Elke nieuwe bedrijfstabel krijgt RLS in dezelfde migratie** (`ENABLE`, `FORCE`, policy `tenant_isolation`), en komt in `TENANT_MODELS` en in de isolatietest-registry. Datamigraties zetten eerst `app.current_org_id` (zie `ARCHITECTURE.md` §2.2).
 - Samengestelde indexen beginnen met `organizationId`.
 - Soft delete alleen op `Lead`. `Pipeline`, `PipelineStage`, `LostReason` (en later `LeadForm`) worden gearchiveerd, nooit hard verwijderd.
 - `LeadStageEvent`, `AuditLog`, `OutboxEvent` zijn append-only.
@@ -75,6 +76,8 @@ formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx
 - De platform-admin maakt accounts aan met een **door het systeem gegenereerd tijdelijk wachtwoord** dat één keer wordt getoond. `user.mustChangePassword = true` → alles behalve `/wachtwoord-wijzigen` en uitloggen wordt geblokkeerd tot het wachtwoord is gewijzigd.
 - "Wachtwoord vergeten" = de consultant reset het wachtwoord (nieuw tijdelijk wachtwoord, sessies ingetrokken).
 - Het tijdelijke wachtwoord nooit loggen of leesbaar opslaan.
+- Van Better Auth is alleen `POST /api/auth/sign-in/email` van buiten bereikbaar. Zet geen andere eindpunten open; gebruik Server Actions.
+- Ledenbeheer mag alleen voor een eigenaar die ook platform-admin is. De rol eigenaar is niet toe te kennen.
 
 ## Tests (een functie is pas af met een test)
 
@@ -90,7 +93,7 @@ formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx
 2. **Fase-events met `source = IMPORT` tellen niet mee in "voor het eerst bereikt"/periodecijfers**, wel in momentopnames.
 3. Geen e-mail; wachtwoordherstel via de consultant.
 4. Verwijderde leads zijn alleen via "Ongedaan maken" in de toast te herstellen; de data blijft in de database.
-5. Als de proef in V1 mislukt: geen RLS in versie 1, en klantmedewerkers krijgen pas toegang als RLS er is.
+5. (Vervallen: de proef is geslaagd, RLS is actief sinds V1.)
 6. Dubbelen bij import worden alleen overgeslagen.
 7. Geen staging, geen 2FA, vaste standaardfases, initialen in plaats van logo's.
 
@@ -105,7 +108,8 @@ Hosting: Railway Hobby, één omgeving `production`, **regio EU West (Amsterdam)
 ## Next.js 16.5 (let op, wijkt af van oudere kennis)
 
 - Lees bij twijfel de meegeleverde documentatie in `node_modules/next/dist/docs/` (zie ook `AGENTS.md`).
-- `cacheComponents` en `partialPrefetching` staan aan. Data is standaard dynamisch. Wie `cookies()`, `headers()` of de database leest buiten `<Suspense>` krijgt een buildfout. Layouts die de sessie of organisatie controleren, zetten `export const instant = false` en doen de check vóór er gestreamd wordt: alleen dan geeft `notFound()` een echte 404.
+- `cacheComponents` en `partialPrefetching` staan **uit** en blijven uit: anders gaat er altijd eerst een schil met status 200 uit en geeft `notFound()` geen echte 404. Zet ook geen `loading.tsx` of `<Suspense>` boven een toegangscheck (`ARCHITECTURE.md` §2.5).
+- Elke pagina roept zelf `requireOrgPage` aan, ook als de layout dat al doet: een layout draait niet opnieuw bij navigatie.
 - `proxy.ts` (voorheen middleware). `forbidden()` vereist `experimental.authInterrupts` (staat aan).
 - GET-route handlers worden geprerenderd, tenzij ze `await connection()` aanroepen.
 
@@ -116,12 +120,14 @@ Hosting: Railway Hobby, één omgeving `production`, **regio EU West (Amsterdam)
 | `docker compose up -d` | Lokale Postgres starten |
 | `npm run db:setup -- --allow-createdb` | Rollen `crm_owner`/`crm_app` aanmaken (eenmalig, idempotent) |
 | `npm run db:migrate` | Nieuwe migratie maken en toepassen (lokaal, als `crm_owner`) |
-| `npm run db:deploy` | Migraties toepassen (CI/Railway) |
+| `npm run db:deploy` | Migraties toepassen (CI) |
+| `npm run db:seed` | Eerste beheerder aanmaken uit `SEED_ADMIN_*` (alleen als er nog geen is) |
+| `npm run db:release` | Migraties + seed (pre-deploy op Railway) |
 | `npm run dev` | Ontwikkelserver |
 | `npm run lint` · `npm run typecheck` · `npm run format:check` | Controles (lint bewaakt de tenantregels) |
-| `npm test` | Vitest (unit + integratie) |
+| `npm test` | Vitest (unit + integratie; maakt zelf de wegwerpdatabase `crm_test`) |
 | `npm run build` · `npm run start` | Productiebuild en standalone-server |
-| `npm run test:e2e` | Playwright tegen de productiebuild (eerst `npm run build`) |
+| `npm run test:e2e` | Playwright tegen de productiebuild (eerst `npm run build`; wegwerpdatabase `crm_e2e`) |
 
 Railway-inrichting: `docs/railway.md` (geen `railway.json`, zie `ARCHITECTURE.md` §6.4).
 

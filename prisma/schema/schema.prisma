@@ -2,8 +2,9 @@
 // (auth.prisma, lead.prisma, ...) en komen vanaf fase V1. Zie ARCHITECTURE.md §1.
 
 generator client {
-  provider = "prisma-client"
-  output   = "../../src/generated/prisma"
+  provider        = "prisma-client"
+  previewFeatures = ["partialIndexes"]
+  output          = "../../src/generated/prisma"
 }
 
 datasource db {

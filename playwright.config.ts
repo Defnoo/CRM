@@ -1,28 +1,43 @@
+import "dotenv/config";
 import { defineConfig, devices } from "@playwright/test";
+import { withDatabase } from "./scripts/prepare-test-db";
+import { E2E_ADMIN } from "./tests/e2e/credentials";
 
 const PORT = Number(process.env.E2E_PORT ?? 3100);
+const LOCAL_URL = `http://localhost:${PORT}`;
+const remoteUrl = process.env.E2E_BASE_URL;
 
 export default defineConfig({
   testDir: "tests/e2e",
+  // Tegen een echte omgeving alleen de rooktest: die maakt geen gegevens aan.
+  testMatch: remoteUrl ? "smoke.spec.ts" : "*.spec.ts",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
   use: {
-    baseURL: process.env.E2E_BASE_URL ?? `http://localhost:${PORT}`,
+    baseURL: remoteUrl ?? LOCAL_URL,
     locale: "nl-NL",
     timezoneId: "Europe/Amsterdam",
     trace: "retain-on-failure",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  // Draait tegen de productiebuild (npm run build vooraf), tenzij E2E_BASE_URL naar een omgeving wijst.
-  webServer: process.env.E2E_BASE_URL
+  // Draait tegen de productiebuild (npm run build vooraf) met een eigen, lege database crm_e2e.
+  webServer: remoteUrl
     ? undefined
     : {
-        command: "npm run start",
-        url: `http://localhost:${PORT}/`,
-        env: { PORT: String(PORT) },
-        reuseExistingServer: !process.env.CI,
+        command: "npx tsx scripts/prepare-test-db.ts crm_e2e && npm run start",
+        url: `${LOCAL_URL}/login`,
+        env: {
+          PORT: String(PORT),
+          DATABASE_URL: withDatabase(process.env.DATABASE_URL, "crm_e2e"),
+          BETTER_AUTH_URL: LOCAL_URL,
+          BETTER_AUTH_SECRET: "alleen-voor-e2e-tests-alleen-voor-e2e-tests",
+          SEED_ADMIN_EMAIL: E2E_ADMIN.email,
+          SEED_ADMIN_NAME: E2E_ADMIN.name,
+          SEED_ADMIN_PASSWORD: E2E_ADMIN.temporaryPassword,
+        },
+        reuseExistingServer: false,
         timeout: 60_000,
       },
 });

@@ -1,21 +1,15 @@
-import { AppShell } from "@/components/shell/app-shell";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { redirect } from "next/navigation";
+import { orgPath } from "@/lib/routes";
+import { requireUser } from "@/server/auth/session";
+import { listMemberships } from "@/server/context/memberships";
 
-// V0: lege layout. Vanaf V1 wordt dit een doorverwijzing (admin → laatste organisatie, of inloggen).
-export default function HomePage() {
-  return (
-    <AppShell title="Welkom">
-      <Card className="max-w-xl">
-        <CardHeader>
-          <CardTitle>Het fundament staat</CardTitle>
-          <CardDescription>
-            Dit is de lege basis van het Lead-CRM. Inloggen, organisaties en de wisselaar komen in fase V1.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
-          Controleer de verbinding met de database op <code className="text-foreground">/api/health</code>.
-        </CardContent>
-      </Card>
-    </AppShell>
-  );
+/** Startpunt na het inloggen: de laatst gebruikte organisatie, anders de eerste. */
+export default async function HomePage() {
+  const user = await requireUser();
+  const memberships = await listMemberships(user.id);
+  const target =
+    memberships.find((membership) => membership.organizationId === user.lastOrganizationId) ??
+    memberships.find((membership) => !membership.isArchived) ??
+    memberships[0];
+  redirect(target ? orgPath(target.slug) : "/geen-organisatie");
 }

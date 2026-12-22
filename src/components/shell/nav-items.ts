@@ -13,14 +13,17 @@ export type NavItem = {
   segment: string;
   label: string;
   icon: LucideIcon;
-  ownerOnly?: boolean;
+  /** Alleen zichtbaar voor wie de instellingen mag beheren. */
+  settingsOnly?: boolean;
+  /** Pagina bestaat al. De rest wordt actief in de fase waarin hij gebouwd wordt. */
+  available?: boolean;
 };
 
 export const NAV_ITEMS: NavItem[] = [
-  { segment: "dashboard", label: "Dashboard", icon: LayoutDashboardIcon },
+  { segment: "dashboard", label: "Dashboard", icon: LayoutDashboardIcon, available: true },
   { segment: "pipeline", label: "Pipeline", icon: SquareKanbanIcon },
   { segment: "leads", label: "Leads", icon: UsersIcon },
   { segment: "taken", label: "Taken", icon: ListTodoIcon },
   { segment: "import", label: "Import", icon: UploadIcon },
-  { segment: "instellingen", label: "Instellingen", icon: SettingsIcon, ownerOnly: true },
+  { segment: "instellingen", label: "Instellingen", icon: SettingsIcon, settingsOnly: true, available: true },
 ];

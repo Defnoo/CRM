@@ -1,6 +1,8 @@
 "use client";
 
-import { Building2Icon, ChevronsUpDownIcon } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { OrgSwitcher, type SwitcherOrganization } from "@/components/org/org-switcher";
 import {
   Sidebar,
   SidebarContent,
@@ -13,51 +15,65 @@ import {
   SidebarMenuItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
+import { orgPath } from "@/lib/routes";
 import { NAV_ITEMS } from "./nav-items";
+import { UserMenu } from "./user-menu";
 
-/**
- * Zijbalk. In V0 zonder organisatie: de wisselaar en de links worden actief in fase V1,
- * zodra er organisaties en routes onder /o/[orgSlug] bestaan.
- */
-export function AppSidebar() {
+export type AppSidebarProps = {
+  user: { name: string; email: string; isPlatformAdmin: boolean };
+  organizations: SwitcherOrganization[];
+  /** Ontbreekt op pagina's buiten een organisatie, zoals /account. */
+  current?: { slug: string; canManageSettings: boolean };
+};
+
+export function AppSidebar({ user, organizations, current }: AppSidebarProps) {
+  const pathname = usePathname();
+  const items = current ? NAV_ITEMS.filter((item) => !item.settingsOnly || current.canManageSettings) : [];
+
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton size="lg" disabled aria-label="Organisatie kiezen (beschikbaar vanaf fase V1)">
-              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-                <Building2Icon className="size-4" />
-              </div>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">Lead-CRM</span>
-                <span className="truncate text-xs text-muted-foreground">Nog geen organisatie</span>
-              </div>
-              <ChevronsUpDownIcon className="ml-auto size-4" />
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+        <OrgSwitcher organizations={organizations} currentSlug={current?.slug} canCreate={user.isPlatformAdmin} />
       </SidebarHeader>
 
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {NAV_ITEMS.map((item) => (
-                <SidebarMenuItem key={item.segment}>
-                  <SidebarMenuButton disabled tooltip={item.label}>
-                    <item.icon />
-                    <span>{item.label}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {current && (
+          <SidebarGroup>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {items.map((item) => {
+                  const href = orgPath(current.slug, item.segment);
+                  return (
+                    <SidebarMenuItem key={item.segment}>
+                      {item.available ? (
+                        <SidebarMenuButton
+                          asChild
+                          tooltip={item.label}
+                          isActive={pathname === href || pathname.startsWith(`${href}/`)}
+                        >
+                          <Link href={href}>
+                            <item.icon />
+                            <span>{item.label}</span>
+                          </Link>
+                        </SidebarMenuButton>
+                      ) : (
+                        <SidebarMenuButton disabled tooltip={`${item.label} (binnenkort)`}>
+                          <item.icon />
+                          <span>{item.label}</span>
+                          <span className="ml-auto text-xs text-muted-foreground">binnenkort</span>
+                        </SidebarMenuButton>
+                      )}
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
       </SidebarContent>
 
       <SidebarFooter>
-        <p className="px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">Fase V0 · fundament</p>
+        <UserMenu user={user} />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

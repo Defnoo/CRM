@@ -1,0 +1,204 @@
+import { readdirSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ActionResult } from "@/lib/action-result";
+import type { OrgRole } from "@/server/auth/permissions";
+import type { SessionUser } from "@/server/auth/session";
+import { basePrisma } from "@/server/db/client";
+import { addToOrganization, createOrganization, createUser } from "../../helpers/factories";
+
+const session = vi.hoisted(() => ({ user: null as SessionUser | null }));
+vi.mock("@/server/auth/session", () => ({ getSessionUser: async () => session.user }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+const accountActions = await import("@/server/account/actions");
+const memberActions = await import("@/server/members/actions");
+const organizationActions = await import("@/server/organizations/actions");
+
+type OrgCase = {
+  run: (slug: string, target: { memberId: string }) => Promise<ActionResult<unknown>>;
+  /** Wie mag dit? "admin" = alleen een eigenaar die ook platform-admin is. */
+  allowed: "owner" | "admin";
+};
+
+const FORBIDDEN = "Je hebt geen rechten voor deze actie.";
+const NOT_FOUND = "Deze organisatie bestaat niet of je hebt geen toegang.";
+const newEmail = () => `${crypto.randomUUID()}@example.test`;
+
+const ORG_ACTIONS: Record<string, OrgCase> = {
+  updateOrganizationAction: {
+    run: (slug) => organizationActions.updateOrganizationAction(slug, { name: "Nieuwe naam", slug }),
+    allowed: "owner",
+  },
+  addMemberAction: {
+    run: (slug) => memberActions.addMemberAction(slug, { name: "Nieuw Lid", email: newEmail(), role: "viewer" }),
+    allowed: "admin",
+  },
+  updateMemberRoleAction: {
+    run: (slug, { memberId }) => memberActions.updateMemberRoleAction(slug, { memberId, role: "viewer" }),
+    allowed: "admin",
+  },
+  resetMemberPasswordAction: {
+    run: (slug, { memberId }) => memberActions.resetMemberPasswordAction(slug, { memberId }),
+    allowed: "admin",
+  },
+  removeMemberAction: {
+    run: (slug, { memberId }) => memberActions.removeMemberAction(slug, { memberId }),
+    allowed: "admin",
+  },
+};
+const USER_ACTIONS = ["createOrganizationAction", "changePasswordAction", "signOutAction"];
+
+let slug: string;
+let organizationId: string;
+let admin: SessionUser;
+let target: { memberId: string; userId: string };
+const users = {} as Record<OrgRole | "outsider", SessionUser>;
+
+beforeAll(async () => {
+  const { owner, ctx } = await createOrganization();
+  admin = owner;
+  slug = ctx.organization.slug;
+  organizationId = ctx.organization.id;
+  for (const role of ["owner", "editor", "viewer"] as const) {
+    users[role] = await createUser();
+    await addToOrganization(organizationId, users[role].id, role);
+  }
+  users.outsider = await createUser();
+});
+
+beforeEach(async () => {
+  session.user = null;
+  const user = await createUser();
+  await basePrisma().account.create({
+    data: { userId: user.id, accountId: user.id, providerId: "credential", password: "oud" },
+  });
+  const member = await addToOrganization(organizationId, user.id, "editor");
+  target = { memberId: member.id, userId: user.id };
+});
+
+it("elke Server Action staat in deze test", async () => {
+  const root = path.resolve("src/server");
+  const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter(
+    (file) => path.basename(file) === "actions.ts" && !file.startsWith("context"),
+  );
+  const names: string[] = [];
+  for (const file of files)
+    names.push(...Object.keys(await import(/* @vite-ignore */ pathToFileURL(path.join(root, file)).href)));
+  expect(names.sort()).toEqual([...Object.keys(ORG_ACTIONS), ...USER_ACTIONS].sort());
+});
+
+describe.each(Object.entries(ORG_ACTIONS))("%s", (_name, { run, allowed }) => {
+  it.each(["editor", "viewer"] as const)("weigert %s", async (role) => {
+    session.user = users[role];
+    expect(await run(slug, target)).toEqual({ ok: false, error: FORBIDDEN });
+    // Ook een platform-admin krijgt binnen een organisatie niet meer dan zijn rol.
+    session.user = { ...users[role], isPlatformAdmin: true };
+    expect(await run(slug, target)).toEqual({ ok: false, error: FORBIDDEN });
+  });
+
+  it(`eigenaar zonder platform-admin: ${allowed === "owner" ? "mag" : "geweigerd"}`, async () => {
+    session.user = users.owner;
+    const result = await run(slug, target);
+    if (allowed === "owner") expect(result).toMatchObject({ ok: true });
+    else expect(result).toEqual({ ok: false, error: FORBIDDEN });
+  });
+
+  it("mag voor de eigenaar die platform-admin is", async () => {
+    session.user = admin;
+    expect(await run(slug, target)).toMatchObject({ ok: true });
+  });
+
+  it("geeft een buitenstaander en een onbekende organisatie exact hetzelfde antwoord", async () => {
+    session.user = { ...users.outsider, isPlatformAdmin: true };
+    const outsider = await run(slug, target);
+    expect(outsider).toEqual({ ok: false, error: NOT_FOUND });
+    expect(await run("bestaat-niet", target)).toEqual(outsider);
+  });
+
+  it("weigert zonder sessie, met een tijdelijk wachtwoord en in een gearchiveerde organisatie", async () => {
+    expect(await run(slug, target)).toMatchObject({ ok: false, error: "Je bent uitgelogd. Log opnieuw in." });
+    session.user = { ...admin, mustChangePassword: true };
+    expect(await run(slug, target)).toMatchObject({ ok: false, error: "Kies eerst een nieuw wachtwoord." });
+
+    const { owner, ctx } = await createOrganization();
+    await basePrisma().organization.update({ where: { id: ctx.organization.id }, data: { archivedAt: new Date() } });
+    session.user = owner;
+    expect(await run(ctx.organization.slug, target)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("gearchiveerd"),
+    });
+  });
+});
+
+describe("leden van een andere organisatie", () => {
+  it.each(["updateMemberRoleAction", "resetMemberPasswordAction", "removeMemberAction"])(
+    "%s raakt ze niet",
+    async (name) => {
+      const other = await createOrganization();
+      session.user = other.owner;
+      const before = await basePrisma().account.findFirst({ where: { userId: target.userId } });
+      const result = await ORG_ACTIONS[name].run(other.ctx.organization.slug, target);
+      expect(result).toEqual({ ok: false, error: "Dit lid bestaat niet (meer)." });
+      expect(await basePrisma().member.findUnique({ where: { id: target.memberId } })).toMatchObject({
+        role: "editor",
+      });
+      expect(await basePrisma().account.findFirst({ where: { userId: target.userId } })).toEqual(before);
+    },
+  );
+});
+
+describe("bescherming van eigenaren en beheerders", () => {
+  it("een eigenaar is niet te wijzigen, resetten of verwijderen", async () => {
+    session.user = admin;
+    const owner = await basePrisma().member.findFirstOrThrow({ where: { organizationId, userId: users.owner.id } });
+    for (const name of ["updateMemberRoleAction", "resetMemberPasswordAction", "removeMemberAction"]) {
+      expect(await ORG_ACTIONS[name].run(slug, { memberId: owner.id })).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("eigenaar"),
+      });
+    }
+  });
+
+  it("het wachtwoord van een andere beheerder is niet te resetten", async () => {
+    session.user = admin;
+    const otherAdmin = await createUser({ role: "admin" });
+    const member = await addToOrganization(organizationId, otherAdmin.id, "editor");
+    expect(await memberActions.resetMemberPasswordAction(slug, { memberId: member.id })).toMatchObject({ ok: false });
+  });
+
+  it("de rol eigenaar kan niet worden toegekend, ook niet via een directe aanroep", async () => {
+    session.user = admin;
+    const role = "owner" as "editor";
+    expect(await memberActions.updateMemberRoleAction(slug, { memberId: target.memberId, role })).toMatchObject({
+      ok: false,
+      fieldErrors: { role: expect.any(String) },
+    });
+    expect(await memberActions.addMemberAction(slug, { name: "Xx", email: newEmail(), role })).toMatchObject({
+      ok: false,
+    });
+  });
+});
+
+describe("createOrganizationAction", () => {
+  const input = () => ({ name: "Nieuwe Klant", slug: `klant-${crypto.randomUUID().slice(0, 8)}` });
+
+  it("mag alleen voor de platform-admin", async () => {
+    expect(await organizationActions.createOrganizationAction(input())).toMatchObject({ ok: false });
+    for (const user of Object.values(users)) {
+      session.user = user;
+      expect(await organizationActions.createOrganizationAction(input())).toEqual({ ok: false, error: FORBIDDEN });
+    }
+    session.user = admin;
+    expect(await organizationActions.createOrganizationAction(input())).toMatchObject({ ok: true });
+  });
+
+  it("meldt een bezette url-naam bij het veld", async () => {
+    session.user = admin;
+    expect(await organizationActions.createOrganizationAction({ name: "Dubbel", slug })).toMatchObject({
+      ok: false,
+      fieldErrors: { slug: "Deze url-naam is al in gebruik" },
+    });
+  });
+});

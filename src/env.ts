@@ -3,6 +3,8 @@ import { z } from "zod";
 
 const serverEnvSchema = z.object({
   DATABASE_URL: z.url({ message: "DATABASE_URL ontbreekt of is geen geldige url" }),
+  BETTER_AUTH_SECRET: z.string().min(32, { message: "BETTER_AUTH_SECRET moet minstens 32 tekens hebben" }),
+  BETTER_AUTH_URL: z.url({ message: "BETTER_AUTH_URL ontbreekt of is geen geldige url" }),
   APP_ENV: z.enum(["development", "test", "production"]).default("development"),
 });
 

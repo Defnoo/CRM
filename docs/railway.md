@@ -34,7 +34,7 @@ De app mag nooit als `postgres` verbinden: een superuser omzeilt RLS.
    | Region | EU West Metal |
    | Builder | Railpack (standaard) |
    | Build Command | `npm run build` |
-   | Pre-deploy Command | `npm run db:deploy` |
+   | Pre-deploy Command | `npm run db:release` (migraties + eerste beheerder) |
    | Start Command | `npm run start` |
    | Healthcheck Path | `/api/health` |
    | Healthcheck Timeout | `60` |
@@ -47,9 +47,19 @@ De app mag nooit als `postgres` verbinden: een superuser omzeilt RLS.
    | `DATABASE_URL_MIGRATE` | `postgresql://crm_owner:${{CRM_OWNER_PASSWORD}}@${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}` |
    | `DATABASE_URL` | `postgresql://crm_app:${{CRM_APP_PASSWORD}}@${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}` |
    | `APP_ENV` | `production` |
+   | `BETTER_AUTH_SECRET` | willekeurige waarde van minstens 32 tekens, bijv. `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`. Wijzigen logt iedereen uit. |
+   | `BETTER_AUTH_URL` | de publieke url, zonder schuine streep aan het eind |
+   | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_NAME`, `SEED_ADMIN_PASSWORD` | alleen voor de eerste beheerder, zie hieronder |
 
    `Postgres` is de naam van de database-service. Heet die anders, pas de verwijzing dan aan. `PGHOST` is het interne adres (`*.railway.internal`), zodat het verkeer binnen Railway blijft.
 4. **Networking → Generate Domain**.
+
+### Eerste beheerder
+
+1. Zet `SEED_ADMIN_EMAIL`, `SEED_ADMIN_NAME` en `SEED_ADMIN_PASSWORD` (12 tot 128 tekens) bij de variabelen van `web` en deploy.
+2. De deploylog meldt "Seed: beheerder aangemaakt."
+3. Log in en kies meteen een eigen wachtwoord.
+4. **Verwijder daarna `SEED_ADMIN_PASSWORD`.** De seed doet niets meer zodra er een beheerder is.
 
 ## 4. Controle
 
@@ -94,6 +104,5 @@ Service `backup`: elke nacht om 03:00 UTC een `pg_dump` naar de bucket `lead-crm
 
 ## Later
 
-- Vanaf V1: `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`.
 - Vanaf N1: een cron-service voor de dagelijkse opschoning.
 - Zodra Railway de pre-deploy- en regiosleutels documenteert in Infrastructure as Code: deze instellingen omzetten naar `.railway/railway.ts`.

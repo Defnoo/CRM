@@ -48,7 +48,8 @@ const eslintConfig = defineConfig([
         {
           patterns: [
             {
-              group: ["@/server/**", "!@/server/*/actions", "!@/server/auth/permissions"],
+              // Regex in plaats van group: een "!"-uitzondering werkt niet binnen een uitgesloten map.
+              regex: "(^@|/)/?server/(?!([^/]+/actions|auth/permissions)$)",
               message: "Componenten, hooks en lib importeren uit src/server alleen actions (en permissions).",
             },
           ],

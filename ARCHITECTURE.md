@@ -339,6 +339,21 @@ Gebaseerd op het RLS-voorbeeld uit `prisma/prisma-client-extensions` (Apache-2.0
 
 De isolatietests (laag 3) zijn er in beide gevallen vanaf de eerste bedrijfstabel.
 
+**Uitslag (22 december 2026): alle drie geslaagd, geen terugval nodig.**
+
+| Onderdeel | Bewijs |
+|---|---|
+| RLS | `tests/integration/isolation/`: ook zonder hulp van de applicatie geeft de database voor `crm_app` nul rijen van een andere organisatie, en de instelling lekt niet via de connection pool. |
+| Samengestelde FK's | Geen drift tussen migraties en schema, ook niet met partiële unieke indexen (`previewFeatures = ["partialIndexes"]`). |
+| Better Auth-adapter | Inloggen, sessies, wachtwoord wijzigen en intrekken werken op Prisma 7. |
+
+Wat daaruit volgt voor elke nieuwe bedrijfstabel:
+
+- **RLS staat in de migratie zelf** (`ENABLE`, `FORCE` en policy `tenant_isolation`), niet in losse bestanden onder `prisma/rls/`. Een tabel kan zo nooit zonder policy live gaan; de isolatietest controleert dat.
+- `FORCE` geldt ook voor `crm_owner`. Een datamigratie moet dus eerst `app.current_org_id` zetten, anders raakt die nul rijen.
+- `app.current_role` (voor interne notities) komt in V4, samen met `Activity`.
+- Geneste schrijfacties (`connect`, `create` binnen een relatie) weigert de tenantclient: gebruik gewone id-velden.
+
 **Uitzonderingen zonder tenantcontext, en hoe die toch veilig blijven:**
 
 | Situatie | Oplossing |
@@ -359,7 +374,7 @@ De isolatietests (laag 3) zijn er in beide gevallen vanaf de eerste bedrijfstabe
 | `/account` | Profiel, wachtwoord (versie 1), 2FA (later) | Ingelogd |
 | `/klanten` | Klantenoverzicht (F10) (**later**, zie keuze 5 in §7.6) | Platform-admin |
 | `/o/[orgSlug]/dashboard` · `pipeline` · `leads` · `leads/[leadId]` · `taken` · `import` · `import/[jobId]` | Werkpagina's | Lid |
-| `/o/[orgSlug]/instellingen/{algemeen, pipeline, tags, formulieren, formulieren/[formId], leden, importsjablonen, prullenbak}` | Instellingen | Owner (leden: owner én platform-admin) |
+| `/o/[orgSlug]/instellingen` (Algemeen) en `/o/[orgSlug]/instellingen/{pipeline, tags, formulieren, formulieren/[formId], leden, importsjablonen, prullenbak}` | Instellingen | Owner (leden: owner én platform-admin) |
 | `/f/[publicId]` (`?embed=1`) | Openbaar formulier (**later**) | Openbaar |
 | `/embed.js` | Hoogtescript voor de iframe (**later**) | Openbaar, lang gecachet |
 | `/api/auth/[...all]`, `/api/health` (versie 1), `/api/public/forms/[publicId]` (C, later) | Route handlers | Zie functie |
@@ -392,10 +407,12 @@ Filters, sortering en paginering staan in de url (`?fase=…&bron=…&eigenaar=�
 | Situatie | Antwoord |
 |---|---|
 | Organisatie bestaat niet, of gebruiker is geen lid | 404 (`notFound()`), identiek in beide gevallen |
-| Lid, maar onvoldoende rol voor een pagina | 403 (`forbidden()`, Next.js `authInterrupts`; te verifiëren in Next 16) |
+| Lid, maar onvoldoende rol voor een pagina | 403 (`forbidden()`, Next.js `authInterrupts`) |
 | Lid, maar onvoldoende rol voor een Server Action | Foutresultaat "Je hebt geen rechten voor deze actie" |
 | Lead-id van een andere organisatie in de url | 404 (de tenantclient vindt niets) |
 | Schrijfactie in een gearchiveerde organisatie | Foutresultaat "Deze organisatie is gearchiveerd" |
+
+⚠️ **`cacheComponents` en `partialPrefetching` staan uit** (besluit V1). Met Cache Components stuurt Next.js altijd eerst een schil met status 200, ook met `instant = false`; een 404 of 403 kan daarna niet meer. Om dezelfde reden staat er geen `loading.tsx` of `<Suspense>` boven een toegangscheck. De e2e-test controleert de echte statuscodes.
 
 ### 2.6 Rechten (`src/server/auth/permissions.ts`)
 
@@ -419,12 +436,16 @@ Regels die niet in een rollenmatrix passen (eigen activiteit binnen 24 uur bewer
 | Stap | Hoe |
 |---|---|
 | Eerste beheerder | De productie-seed maakt het account van de consultant aan (platformrol `admin`) uit `SEED_ADMIN_EMAIL` + `SEED_ADMIN_PASSWORD`, met `mustChangePassword = true`. Na de eerste login verwijderen we het wachtwoord uit de Railway-variabelen. |
-| Klantaccount aanmaken | Instellingen → Leden → **Account aanmaken**: naam, e-mail en rol (editor of viewer). De server maakt het account via de admin-plugin van Better Auth (`createUser`), koppelt het als lid (`addMember` met expliciet `organizationId`) en zet `mustChangePassword = true`. Het tijdelijke wachtwoord wordt **door het systeem gegenereerd** (≥ 14 tekens), **één keer** getoond met een kopieerknop en nergens leesbaar opgeslagen (alleen de hash). De consultant geeft het via een eigen kanaal door. |
+| Klantaccount aanmaken | Instellingen → Leden → **Account aanmaken**: naam, e-mail en rol (editor of viewer). De server maakt gebruiker, wachtwoord (gehasht met Better Auth) en lidmaatschap in **één transactie** aan, met `mustChangePassword = true`. Het tijdelijke wachtwoord wordt **door het systeem gegenereerd** (≥ 14 tekens), **één keer** getoond met een kopieerknop en nergens leesbaar opgeslagen (alleen de hash). De consultant geeft het via een eigen kanaal door. |
 | Bestaand account toevoegen | Bestaat het e-mailadres al (bijv. iemand die bij twee klanten werkt), dan wordt alleen het lidmaatschap toegevoegd; het wachtwoord verandert niet. |
 | Eerste login | Na het inloggen controleert `(app)/layout` de vlag. Staat die aan, dan wordt elke pagina en elke Server Action omgeleid of geweigerd, behalve `/wachtwoord-wijzigen` en uitloggen. Na het wijzigen (`changePassword`, andere sessies ingetrokken) gaat de vlag uit. |
-| Wachtwoord vergeten (vervanging) | De consultant klikt bij het lid op **Wachtwoord resetten**. Er komt een nieuw tijdelijk wachtwoord (`setUserPassword`), de bestaande sessies worden ingetrokken (`revokeUserSessions`), en de vlag gaat weer aan. |
+| Wachtwoord vergeten (vervanging) | De consultant klikt bij het lid op **Wachtwoord resetten**. In één transactie komt er een nieuw tijdelijk wachtwoord, vervallen alle sessies en gaat de vlag weer aan. Kan niet bij eigenaren en andere beheerders. |
 | Rol wijzigen / lid verwijderen | Zoals in §1.5. Omdat het lidmaatschap bij elke request vers wordt gelezen, werkt de wijziging direct. |
 | Beveiliging | Inlogpogingen zijn rate-limited door Better Auth. Er is geen e-mailverificatie, omdat alleen de consultant accounts aanmaakt. Een account kan zichzelf niet registreren (`disableSignUp`). |
+
+⚠️ **Afwijking van het plan (V1):** accounts aanmaken en resetten gaat niet via de admin-API van Better Auth (`createUser`, `setUserPassword`, `revokeUserSessions`). Dat zijn losse stappen; gaat er een mis, dan blijft er een half account of een open sessie over. `src/server/auth/accounts.ts` doet het in één transactie.
+
+**Better Auth is van buiten dicht**, op `POST /api/auth/sign-in/email` na (`src/app/api/auth/[...all]/route.ts`). De standaardeindpunten voor gebruikers- en organisatiebeheer zouden anders onze rechten en de wachtwoordpoort omzeilen. Uitloggen en wachtwoord wijzigen zijn Server Actions.
 
 Uitnodigingen per e-mail en "wachtwoord vergeten" komen later met Resend, via de tabel `invitation` die er al is. Aan de bestaande accounts hoeft dan niets te veranderen.
 
@@ -821,7 +842,7 @@ Bewust **niet** toegevoegd: Redis, een aparte API-laag, een state-library (Zusta
 
 - ⚠️ **Geen `railway.json`.** Railway leest Config as Code (`railway.json`/`railway.toml`) niet meer voor nieuwe services; de vervanger is Infrastructure as Code (`.railway/railway.ts`). In de documentatie daarvan staan (december 2026) geen sleutels voor de pre-deploy-opdracht en de regio. Daarom stellen we de service in via het dashboard of de CLI, vastgelegd in `docs/railway.md`. Overstappen op `.railway/railway.ts` is een klein klusje zodra die sleutels gedocumenteerd zijn.
 - **Build:** Railpack (standaard), `npm run build` (Next.js `output: "standalone"` + kopiëren van de statische bestanden). `npm ci` draait `prisma generate` via `postinstall`.
-- **Pre-deploy:** `npm run db:deploy` (`prisma migrate deploy` als `crm_owner`), later gevolgd door het toepassen van `prisma/rls/*.sql`.
+- **Pre-deploy:** `npm run db:release`: `prisma migrate deploy` als `crm_owner` (RLS zit in de migraties), daarna de seed van de eerste beheerder (doet niets als die er al is).
 - **Start:** `npm run start` (standalone-server op `0.0.0.0:$PORT`); healthcheck `/api/health` (controleert de database en meldt de rol, die `crm_app` moet zijn).
 - **Regio:** `europe-west4-drams3a` (EU West Metal, Amsterdam), voor de webservice én de database.
 - **Hobby (railway.com/pricing, december 2026):** $ 5 per maand inclusief $ 5 verbruik, volumes tot 5 GB, altijd aan. Back-ups en PITR werken alleen op Pro (gecontroleerd via de API).
@@ -872,8 +893,8 @@ Aan serverkant geldt hetzelfde voor `lead-service`: die dreigt de nieuwe "god-mo
 
 ### 7.4 Twijfels en risico's
 
-1. **Prestaties van RLS via Prisma.** Elke query wordt een transactie van twee statements. Op een pagina met ~10 queries is dat merkbaar maar waarschijnlijk acceptabel. Meten in de proef van fase V1; zo nodig de leesqueries van één pagina in één transactie bundelen.
-2. **Samengestelde FK's in Prisma.** *(Besloten: valt onder de proef van max. één dag, met terugval volgens §2.2.)* Prisma ondersteunt relaties op meerdere velden, en een veld (`organizationId`) mag in meerdere relaties voorkomen. Ik heb het niet getest met Prisma 7 in deze combinatie (met partiële unieke indexen en handgeschreven SQL-migraties). Het risico is drift-meldingen bij `migrate dev`. Daarom staat het in de spike van dag 1; valt het tegen, dan vallen we terug op de servercheck uit de PRD.
+1. **Prestaties van RLS via Prisma.** Elke query wordt een transactie van twee statements. Op een pagina met ~10 queries is dat merkbaar maar waarschijnlijk acceptabel. Gemeten in V1 (lokaal): 2,2 ms per query in plaats van 0,7 ms, en 4,8 ms voor 10 queries naast elkaar. Geen probleem; zo nodig later de leesqueries van één pagina in één transactie bundelen.
+2. **Samengestelde FK's in Prisma.** *(Besloten: valt onder de proef van max. één dag, met terugval volgens §2.2.)* Prisma ondersteunt relaties op meerdere velden, en een veld (`organizationId`) mag in meerdere relaties voorkomen. **Uitslag V1: werkt, zonder drift.** Vooraf had ik het niet getest met Prisma 7 in deze combinatie (met partiële unieke indexen en handgeschreven SQL-migraties). Het risico is drift-meldingen bij `migrate dev`. Daarom staat het in de spike van dag 1; valt het tegen, dan vallen we terug op de servercheck uit de PRD.
 3. **Kengetallen en historische imports.** *(Besloten: zie §7.5, beperking 2.)* Een import van leads die al "Gesprek gepland" zijn, maakt events aan met de datum van vandaag. Zonder maatregel springt "Gesprekken deze maand" omhoog. Voorstel: events met bron `IMPORT` tellen niet mee in de "voor het eerst bereikt"-kengetallen, wel in de momentopnames. Dit wijkt licht af van de letterlijke definitie in de PRD.
 4. **Fasevolgorde wijzigen verandert de historie.** *(Besloten: geaccepteerd voor versie 1, zie §7.5, beperking 1.)* "Een latere fase" is gedefinieerd via de *huidige* `order`. Als de owner fases herschikt of een meetpunt verplaatst, veranderen de cijfers van vorige maanden. Alternatief: bij elk event een snapshot van type en meetpunt opslaan. Mijn voorstel: dynamisch laten (zoals de PRD), en dit uitleggen in de UI van fase-instellingen.
 5. **Provisioning bij het aanmaken van een organisatie.** Better Auth maakt de organisatie en het lidmaatschap aan; de hook daarna maakt de pipeline. Mislukt die hook, dan bestaat er een organisatie zonder fases. Voorstel: provisioning idempotent maken en controleren bij de eerste keer openen.

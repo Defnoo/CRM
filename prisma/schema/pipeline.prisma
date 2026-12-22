@@ -1,0 +1,71 @@
+// Pipeline, fases en verliesredenen (ARCHITECTURE.md §1.3). RLS staat in de migratie.
+
+enum PipelineEntityType {
+  LEAD
+}
+
+enum StageType {
+  OPEN
+  WON
+  LOST
+}
+
+enum StageMetricKey {
+  CONTACTED
+  MEETING
+  PROPOSAL
+}
+
+model Pipeline {
+  id             String             @id @default(uuid(7))
+  organizationId String
+  name           String
+  entityType     PipelineEntityType @default(LEAD)
+  isDefault      Boolean            @default(false)
+  archivedAt     DateTime?          @db.Timestamptz(3)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(3)
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  stages       PipelineStage[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId], map: "Pipeline_one_default_per_org", where: raw("\"isDefault\""))
+}
+
+model PipelineStage {
+  id             String          @id @default(uuid(7))
+  organizationId String
+  pipelineId     String
+  name           String
+  color          String
+  order          Int
+  type           StageType
+  metricKey      StageMetricKey?
+  archivedAt     DateTime?       @db.Timestamptz(3)
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Tenant-FK: een fase kan alleen bij een pipeline van dezelfde organisatie horen.
+  pipeline     Pipeline     @relation(fields: [organizationId, pipelineId], references: [organizationId, id], onDelete: Cascade)
+
+  @@unique([organizationId, id])
+  @@unique([pipelineId, metricKey], map: "PipelineStage_one_active_metric", where: raw("\"metricKey\" IS NOT NULL AND \"archivedAt\" IS NULL"))
+  @@index([organizationId, pipelineId, order])
+}
+
+model LostReason {
+  id             String    @id @default(uuid(7))
+  organizationId String
+  label          String
+  order          Int
+  archivedAt     DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, order])
+}
