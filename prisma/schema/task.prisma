@@ -1,0 +1,29 @@
+// Taken en follow-ups (ARCHITECTURE.md §1.3). RLS en checks staan in de migratie.
+
+/// dueDate en dueTime zijn kalenderwaarden in de tijdzone van de organisatie, geen tijdstippen in UTC.
+model Task {
+  id             String    @id @default(uuid(7))
+  organizationId String
+  leadId         String?
+  title          String
+  notes          String?
+  dueDate        DateTime  @db.Date
+  dueTime        DateTime? @db.Time(0)
+  assigneeId     String
+  completedAt    DateTime? @db.Timestamptz(3)
+  completedById  String?
+  recurrenceRule String? // voorbereid voor herhalende taken, nog niet gebruikt
+  createdById    String?
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         Lead?        @relation(fields: [organizationId, leadId], references: [organizationId, id], onDelete: Cascade)
+  assignee     Member       @relation(fields: [organizationId, assigneeId], references: [organizationId, userId], onDelete: NoAction)
+  completedBy  User?        @relation("TaskCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
+  createdBy    User?        @relation("TaskCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, assigneeId, completedAt, dueDate])
+  @@index([organizationId, leadId], map: "Task_open_lead_idx", where: raw("\"completedAt\" IS NULL"))
+  @@index([organizationId, dueDate], map: "Task_open_due_idx", where: raw("\"completedAt\" IS NULL"))
+}

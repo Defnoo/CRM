@@ -8,8 +8,10 @@ import {
   leadIdSchema,
   updateLeadSchema,
 } from "@/lib/schemas/lead";
+import { searchLeadsSchema } from "@/lib/schemas/task";
 import { orgAction } from "@/server/context/actions";
 import { refreshOrganization } from "@/server/context/refresh";
+import { searchLeads } from "./queries";
 import { changeLeadStage, createLead, findLeadByEmail, restoreLead, softDeleteLead, updateLead } from "./service";
 
 export const createLeadAction = orgAction(
@@ -28,6 +30,12 @@ export const checkLeadEmailAction = orgAction(
     const lead = await findLeadByEmail(ctx, email, exceptLeadId);
     return lead && { id: lead.id, name: leadName(lead) };
   },
+);
+
+/** Lead kiezen bij het plannen van een taak. */
+export const searchLeadsAction = orgAction(
+  { schema: searchLeadsSchema, permission: ["task", "create"] },
+  (ctx, { query }) => searchLeads(ctx, query),
 );
 
 export const updateLeadAction = orgAction(

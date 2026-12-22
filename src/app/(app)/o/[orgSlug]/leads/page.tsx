@@ -3,7 +3,7 @@ import { LeadFilters } from "@/components/leads/lead-filters";
 import { LeadTable } from "@/components/leads/lead-table";
 import { NewLeadButton } from "@/components/leads/quick-lead";
 import { Page } from "@/components/shell/page";
-import { loadLeadFilters } from "@/lib/lead-filters";
+import { hasLeadFilters, loadLeadFilters } from "@/lib/lead-filters";
 import { requireOrgPage } from "@/server/context/org-context";
 import { listLeads } from "@/server/leads/queries";
 
@@ -13,8 +13,7 @@ export default async function LeadsPage({ params, searchParams }: PageProps<"/o/
   const ctx = await requireOrgPage((await params).orgSlug, ["lead", "read"]);
   const filters = await loadLeadFilters(searchParams);
   const result = await listLeads(ctx, filters);
-  const isFiltered =
-    !!filters.zoek || filters.fase.length + filters.bron.length + filters.eigenaar.length + filters.tag.length > 0;
+  const isFiltered = hasLeadFilters(filters);
 
   return (
     <Page title="Leads">

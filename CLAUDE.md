@@ -61,6 +61,7 @@ formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx
 
 - Id's: text, UUIDv7 (of cuid2 als Prisma 7 geen `uuid(7)` heeft). Overal hetzelfde type.
 - Tijden in UTC (`timestamptz`), tonen in de tijdzone van de organisatie (standaard Europe/Amsterdam). `Task.dueDate`/`dueTime` zijn kalenderwaarden.
+- Kalenderdatums zijn in code tekst (`"2026-12-22"`), nooit `Date`; omzetten alleen in `src/server/tasks/due.ts`. Queries op `Task` gebruiken `visibleTasks` (verbergt taken van verwijderde leads).
 - Week = maandag t/m zondag. "Vandaag/achterstallig" volgens `src/lib/dates`.
 - Geld in centen (`valueCents`), EUR, getoond als `€ 12.500`. Datums als `21 dec 2026`.
 - Koppelingen tussen bedrijfstabellen zijn samengesteld: `(organizationId, xId)`.
@@ -123,7 +124,7 @@ Hosting: Railway Hobby, één omgeving `production`, **regio EU West (Amsterdam)
 | `npm run db:migrate` | Nieuwe migratie maken en toepassen (lokaal, als `crm_owner`) |
 | `npm run db:deploy` | Migraties toepassen (CI) |
 | `npm run db:seed` | Eerste beheerder aanmaken uit `SEED_ADMIN_*` (alleen als er nog geen is) |
-| `npm run db:seed:dev` | Demo-gegevens: 3 organisaties, 3 accounts, 300 leads (alleen localhost; accounts in `prisma/seed/demo-accounts.ts`) |
+| `npm run db:seed:dev` | Demo-gegevens: 3 organisaties, 3 accounts, 300 leads en taken (alleen localhost; accounts in `prisma/seed/demo-accounts.ts`) |
 | `npm run db:release` | Migraties + seed (pre-deploy op Railway) |
 | `npm run dev` | Ontwikkelserver |
 | `npm run lint` · `npm run typecheck` · `npm run format:check` | Controles (lint bewaakt de tenantregels) |

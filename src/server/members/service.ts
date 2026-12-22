@@ -6,6 +6,7 @@ import type { OrgContext } from "@/server/context/org-context";
 import type { TenantDb } from "@/server/db/tenant-client";
 import { transferLeads } from "@/server/leads/service";
 import type { RecordFn } from "@/server/recorder";
+import { transferTasks } from "@/server/tasks/service";
 
 export type AddMemberResult = { kind: "created"; temporaryPassword: string } | { kind: "linked" };
 
@@ -62,10 +63,10 @@ async function findManageableMember(db: TenantDb, memberId: string) {
 }
 
 /**
- * Leads hebben altijd een eigenaar die ze mag bewerken. Verliest iemand dat recht, dan gaan zijn leads in
+ * Leads en taken horen altijd bij iemand die ze mag bewerken. Verliest iemand dat recht, dan gaan ze in
  * dezelfde transactie naar een ander lid.
  */
-async function handOverLeads(
+async function handOverWork(
   tx: TenantDb,
   record: RecordFn,
   member: { userId: string; user: { name: string } },
@@ -75,13 +76,15 @@ async function handOverLeads(
     where: { ownerId: member.userId, deletedAt: undefined },
     select: { id: true },
   });
-  if (!hasLeads) return;
+  const hasTasks = await tx.task.findFirst({ where: { assigneeId: member.userId }, select: { id: true } });
+  if (!hasLeads && !hasTasks) return;
   if (!transferToUserId) {
-    throw new AppError(`${member.user.name} is nog eigenaar van leads. Kies wie ze overneemt.`, {
-      transferToUserId: "Kies een nieuwe eigenaar",
+    throw new AppError(`${member.user.name} heeft nog leads of taken. Kies wie ze overneemt.`, {
+      transferToUserId: "Kies wie ze overneemt",
     });
   }
   await transferLeads(tx, record, { userId: member.userId, name: member.user.name }, transferToUserId);
+  await transferTasks(tx, record, member.userId, transferToUserId);
 }
 
 export async function updateMemberRole(
@@ -91,7 +94,7 @@ export async function updateMemberRole(
   await ctx.transaction(async (tx, record) => {
     const member = await findManageableMember(tx, input.memberId);
     if (member.role === input.role) return;
-    if (input.role === "viewer") await handOverLeads(tx, record, member, input.transferToUserId);
+    if (input.role === "viewer") await handOverWork(tx, record, member, input.transferToUserId);
     await tx.member.update({ where: { id: member.id }, data: { role: input.role } });
     await record({
       action: "member.role_changed",
@@ -105,7 +108,7 @@ export async function updateMemberRole(
 export async function removeMember(ctx: OrgContext, input: { memberId: string; transferToUserId?: string }) {
   await ctx.transaction(async (tx, record) => {
     const member = await findManageableMember(tx, input.memberId);
-    await handOverLeads(tx, record, member, input.transferToUserId);
+    await handOverWork(tx, record, member, input.transferToUserId);
     await tx.member.delete({ where: { id: member.id } });
     await record({
       action: "member.removed",

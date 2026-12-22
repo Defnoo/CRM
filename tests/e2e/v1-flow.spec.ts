@@ -89,7 +89,7 @@ test("beheerder richt twee klanten in; een klantmedewerker ziet alleen de eigen 
   await expect(client.getByRole("link", { name: "Instellingen" })).toHaveCount(0);
 
   // Echte statuscodes: andermans organisatie is niet te onderscheiden van een niet-bestaande.
-  for (const path of ["dashboard", "instellingen", "instellingen/leden", "leads/0192"]) {
+  for (const path of ["dashboard", "instellingen", "instellingen/leden", "leads/0192", "taken"]) {
     expect(await statusOf(client, `/o/acme/${path}`), `acme/${path}`).toBe(404);
     expect(await statusOf(client, `/o/bestaat-niet/${path}`), `onbekend/${path}`).toBe(404);
   }

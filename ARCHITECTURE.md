@@ -186,6 +186,7 @@ FK (organizationId, leadId)     → Lead CASCADE  (optioneel; NULL wordt niet ge
 INDEX(organizationId, assigneeId, completedAt, dueDate)                  -- PRD
 INDEX(organizationId, leadId) WHERE completedAt IS NULL                  -- "zonder volgende stap", kaart
 INDEX(organizationId, dueDate) WHERE completedAt IS NULL                 -- weergave "Iedereen"
+CHECK (titel niet leeg), CHECK (completedById alleen bij een afgeronde taak)
 ```
 
 **LeadForm**, **LeadFormTag** ➕
@@ -277,7 +278,7 @@ erDiagram
 |---|---|
 | Organisatie archiveren | `archivedAt` gezet; alle schrijfacties geweigerd door de centrale toegangscheck; formulieren tonen "niet beschikbaar". |
 | Organisatie definitief verwijderen | Platform-admin, dubbele bevestiging; cascade over alle bedrijfstabellen, lidmaatschappen en uitnodigingen. |
-| Lid verwijderen | Eén transactie: leads, open taken en standaardeigenaar van formulieren gaan naar een gekozen lid; daarna `member` weg. De FK's dwingen die volgorde af. |
+| Lid verwijderen | Eén transactie: leads, taken (ook afgeronde) en standaardeigenaar van formulieren gaan naar een gekozen lid; daarna `member` weg. De FK's dwingen die volgorde af. |
 | Gebruiker blokkeren | `banned`; sessies ingetrokken. Hard verwijderen alleen als er geen lidmaatschappen meer zijn. |
 | Fase "verwijderen" | Leads verplaatsen naar een gekozen fase (met events, bron `SYSTEM`), daarna archiveren. |
 | Lead verwijderen | Soft delete; herstelbaar 30 dagen; daarna hard met cascade en redactie van de auditlog. |
@@ -772,6 +773,18 @@ Uitgangspunt: na fase V5 kan de consultant (en eventueel een klantmedewerker) er
 - **Overdracht van leads** is verplicht bij het verwijderen van een lid en bij de wissel naar "Alleen lezen", ook voor verwijderde leads.
 - **Gewone tabel in plaats van TanStack Table.** Sorteren, filteren en bladeren gebeuren op de server; TanStack voegt pas iets toe met bulkselectie en een kolomkiezer (N-fase).
 - **`importJobId` heeft nog geen FK**; die komt met de tabel `ImportJob` in V5.
+
+**Zo is V3 gebouwd (22 december 2026):**
+
+- **Vervaldatums zijn tekst in de code** (`"2026-12-22"`, `"14:00"`), geen `Date`. Alleen `src/server/tasks/due.ts` vertaalt van en naar de database. "Vandaag" komt altijd uit `today(tijdzone)` in `src/lib/dates.ts`.
+- **De tabbladen dekken samen elke datum precies één keer** (`tabRange`). Op zondag is "Deze week" dus leeg.
+- **Dialogen voor taken staan één keer in de layout** (`TaskProvider`), niet per rij: een afgevinkte taak verdwijnt uit de lijst, terwijl de vraag "Volgende follow-up plannen?" dan juist moet verschijnen.
+- **Taken van een verwijderde lead zijn verborgen** (`visibleTasks`) en komen terug als de lead wordt hersteld. Elke nieuwe query op `Task` gebruikt dat filter.
+- **Toewijzen kan alleen aan wie mag bewerken.** Een kijker ziet op `/taken` daarom altijd de taken van iedereen.
+- **Bij vertrek of "Alleen lezen" gaan álle taken mee**, ook afgeronde: de FK naar het lidmaatschap vereist dat. Wie een taak afrondde blijft bewaard in `completedById`.
+- **Taken staan niet in de tijdlijn**, alleen in de auditlog (PRD F6: de tijdlijn toont alleen fase- en eigenaarswissels).
+- "Zonder volgende stap" is een filter in de leadlijst (`?stap=geen`) met een link vanaf `/taken`, geen aparte lijst.
+- Gemeten met 10.000 leads: leadlijst 11 ms, takenpagina 9 ms, badge en keuzelijsten samen 6 ms (mediaan, lokaal).
 
 ### 5.3 Welke tabellen wanneer
 

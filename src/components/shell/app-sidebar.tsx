@@ -11,6 +11,7 @@ import {
   SidebarGroupContent,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
@@ -23,7 +24,7 @@ export type AppSidebarProps = {
   user: { name: string; email: string; isPlatformAdmin: boolean };
   organizations: SwitcherOrganization[];
   /** Ontbreekt op pagina's buiten een organisatie, zoals /account. */
-  current?: { slug: string; canManageSettings: boolean };
+  current?: { slug: string; canManageSettings: boolean; dueTaskCount: number };
 };
 
 export function AppSidebar({ user, organizations, current }: AppSidebarProps) {
@@ -62,6 +63,15 @@ export function AppSidebar({ user, organizations, current }: AppSidebarProps) {
                           <span>{item.label}</span>
                           <span className="ml-auto text-xs text-muted-foreground">binnenkort</span>
                         </SidebarMenuButton>
+                      )}
+                      {item.segment === "taken" && current.dueTaskCount > 0 && (
+                        <SidebarMenuBadge
+                          className="bg-destructive/10 text-destructive"
+                          title="Jouw taken voor vandaag en achterstallig"
+                        >
+                          <span className="sr-only">Vandaag en achterstallig: </span>
+                          {current.dueTaskCount > 99 ? "99+" : current.dueTaskCount}
+                        </SidebarMenuBadge>
                       )}
                     </SidebarMenuItem>
                   );

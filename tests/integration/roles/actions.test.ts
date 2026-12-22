@@ -8,6 +8,7 @@ import type { SessionUser } from "@/server/auth/session";
 import type { OrgContext } from "@/server/context/org-context";
 import { basePrisma } from "@/server/db/client";
 import { createLead, softDeleteLead } from "@/server/leads/service";
+import { createTask } from "@/server/tasks/service";
 import { addToOrganization, createOrganization, createUser } from "../../helpers/factories";
 
 const session = vi.hoisted(() => ({ user: null as SessionUser | null }));
@@ -16,10 +17,18 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 const activityActions = await import("@/server/activities/actions");
 const leadActions = await import("@/server/leads/actions");
+const taskActions = await import("@/server/tasks/actions");
 const memberActions = await import("@/server/members/actions");
 const organizationActions = await import("@/server/organizations/actions");
 
-type Target = { memberId: string; userId: string; leadId: string; deletedLeadId: string; activityId: string };
+type Target = {
+  memberId: string;
+  userId: string;
+  leadId: string;
+  deletedLeadId: string;
+  activityId: string;
+  taskId: string;
+};
 type OrgCase = {
   run: (slug: string, target: Target) => Promise<ActionResult<unknown>>;
   /** Wie mag dit? "editor" = ook de eigenaar; "admin" = alleen een eigenaar die ook platform-admin is. */
@@ -85,6 +94,24 @@ const ORG_ACTIONS: Record<string, OrgCase> = {
       }),
     allowed: "editor",
   },
+  createTaskAction: {
+    run: (slug, { leadId }) => taskActions.createTaskAction(slug, { title: "Bellen", dueDate: "2026-12-23", leadId }),
+    allowed: "editor",
+  },
+  updateTaskAction: {
+    run: (slug, { taskId }) => taskActions.updateTaskAction(slug, { taskId, title: "Gewijzigd" }),
+    allowed: "editor",
+  },
+  completeTaskAction: {
+    run: (slug, { taskId }) => taskActions.completeTaskAction(slug, { taskId }),
+    allowed: "editor",
+  },
+  reopenTaskAction: {
+    run: (slug, { taskId }) => taskActions.reopenTaskAction(slug, { taskId }),
+    allowed: "editor",
+  },
+  deleteTaskAction: { run: (slug, { taskId }) => taskActions.deleteTaskAction(slug, { taskId }), allowed: "editor" },
+  searchLeadsAction: { run: (slug) => leadActions.searchLeadsAction(slug, { query: "doel" }), allowed: "editor" },
   deleteActivityAction: {
     run: (slug, { activityId }) => activityActions.deleteActivityAction(slug, { activityId }),
     allowed: "editor",
@@ -128,12 +155,14 @@ beforeEach(async () => {
   const activity = await ownerCtx.db.activity.create({
     data: { organizationId, leadId: lead.id, type: "NOTE", body: "Notitie", createdById: users.editor.id },
   });
+  const task = await createTask(ownerCtx, { title: "Taak", dueDate: "2026-12-22", leadId: lead.id });
   target = {
     memberId: member.id,
     userId: user.id,
     leadId: lead.id,
     deletedLeadId: deleted.id,
     activityId: activity.id,
+    taskId: task.id,
   };
 });
 
@@ -223,6 +252,10 @@ describe("leads van een andere organisatie", () => {
     "createActivityAction",
     "updateActivityAction",
     "deleteActivityAction",
+    "createTaskAction",
+    "updateTaskAction",
+    "completeTaskAction",
+    "deleteTaskAction",
   ];
   it.each(LEAD_ACTIONS)("%s raakt ze niet", async (name) => {
     const other = await createOrganization();
@@ -230,7 +263,7 @@ describe("leads van een andere organisatie", () => {
     const snapshot = () =>
       ownerCtx.db.lead.findMany({
         where: { id: { in: [target.leadId, target.deletedLeadId] }, deletedAt: undefined },
-        include: { activities: { orderBy: { id: "asc" } } },
+        include: { activities: { orderBy: { id: "asc" } }, tasks: { orderBy: { id: "asc" } } },
         orderBy: { id: "asc" },
       });
     const before = await snapshot();

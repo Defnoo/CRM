@@ -11,8 +11,8 @@ export type MemberRow = {
   mustChangePassword: boolean;
   createdAt: Date;
   userId: string;
-  /** Inclusief verwijderde leads: ook die moeten worden overgedragen. */
-  ownsLeads: boolean;
+  /** Heeft leads (ook verwijderde) of taken, die bij vertrek naar iemand anders moeten. */
+  hasWork: boolean;
 };
 
 const ROLE_ORDER: Record<OrgRole, number> = { owner: 0, editor: 1, viewer: 2 };
@@ -24,18 +24,19 @@ export async function listMembers(ctx: OrgContext): Promise<MemberRow[]> {
       role: true,
       createdAt: true,
       ownedLeads: { take: 1, select: { id: true } },
+      tasks: { take: 1, select: { id: true } },
       user: { select: { id: true, name: true, email: true, mustChangePassword: true } },
     },
   });
   return members
-    .flatMap(({ user, role, ownedLeads, ...member }) =>
+    .flatMap(({ user, role, ownedLeads, tasks, ...member }) =>
       isOrgRole(role)
         ? [
             {
               ...member,
               role,
               userId: user.id,
-              ownsLeads: ownedLeads.length > 0,
+              hasWork: ownedLeads.length + tasks.length > 0,
               name: user.name,
               email: user.email,
               mustChangePassword: user.mustChangePassword,

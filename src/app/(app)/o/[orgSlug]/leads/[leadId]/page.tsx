@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { LeadContactCard } from "@/components/lead-profile/lead-contact-card";
 import { LeadHeader } from "@/components/lead-profile/lead-header";
 import { LeadNotes } from "@/components/lead-profile/lead-notes";
+import { LeadTasks } from "@/components/tasks/lead-tasks";
 import { Page } from "@/components/shell/page";
 import { Timeline } from "@/components/timeline/timeline";
 import { leadName } from "@/lib/leads";
@@ -12,6 +13,7 @@ import { loadTimelineParams, TIMELINE_MAX, TIMELINE_STEP } from "@/lib/timeline-
 import { getTimeline } from "@/server/activities/queries";
 import { requireOrgPage } from "@/server/context/org-context";
 import { getLead } from "@/server/leads/queries";
+import { listLeadTasks } from "@/server/tasks/queries";
 
 type Props = PageProps<"/o/[orgSlug]/leads/[leadId]">;
 
@@ -32,20 +34,25 @@ export default async function LeadPage({ params, searchParams }: Props) {
   const { orgSlug, leadId } = await params;
   const { ctx, lead } = await loadLead(orgSlug, leadId);
   const { tijdlijn, aantal } = await loadTimelineParams(searchParams);
-  const timeline = await getTimeline(ctx, lead.id, {
-    type: tijdlijn ?? undefined,
-    limit: Math.min(Math.max(aantal, TIMELINE_STEP), TIMELINE_MAX),
-  });
+  const [timeline, openTasks] = await Promise.all([
+    getTimeline(ctx, lead.id, {
+      type: tijdlijn ?? undefined,
+      limit: Math.min(Math.max(aantal, TIMELINE_STEP), TIMELINE_MAX),
+    }),
+    listLeadTasks(ctx, lead.id),
+  ]);
+  const taskLead = { id: lead.id, name: leadName(lead), company: lead.company };
 
   return (
     <Page title="Lead" back={{ href: orgPath(orgSlug, "leads"), label: "Terug naar leads" }}>
       <LeadHeader lead={lead} />
       <div className="grid items-start gap-4 lg:grid-cols-[24rem_minmax(0,1fr)]">
         <div className="grid gap-4">
+          <LeadTasks lead={taskLead} {...openTasks} />
           <LeadContactCard lead={lead} />
           <LeadNotes leadId={lead.id} notes={lead.notes} />
         </div>
-        <Timeline leadId={lead.id} {...timeline} />
+        <Timeline lead={taskLead} {...timeline} />
       </div>
     </Page>
   );

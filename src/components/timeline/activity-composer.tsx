@@ -5,6 +5,7 @@ import { ClockIcon } from "lucide-react";
 import { toast } from "sonner";
 import { useOrg } from "@/components/org/org-provider";
 import { FormError } from "@/components/shared/form-error";
+import { useTasks, type TaskLead } from "@/components/tasks/task-provider";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -51,8 +52,9 @@ export function OutcomePicker({
   );
 }
 
-export function ActivityComposer({ leadId }: { leadId: string }) {
+export function ActivityComposer({ lead }: { lead: TaskLead }) {
   const { slug, timezone, can } = useOrg();
+  const { askFollowUp } = useTasks();
   const { run, isPending, error, fieldErrors } = useAction();
   const [type, setType] = useState<ContactType>("NOTE");
   const [body, setBody] = useState("");
@@ -66,7 +68,7 @@ export function ActivityComposer({ leadId }: { leadId: string }) {
     run(
       () =>
         createActivityAction(slug, {
-          leadId,
+          leadId: lead.id,
           type,
           body,
           outcome: type === "CALL" ? outcome : null,
@@ -79,6 +81,7 @@ export function ActivityComposer({ leadId }: { leadId: string }) {
         setIsInternal(false);
         setOccurredAt(undefined);
         toast.success(type === "NOTE" ? "Notitie toegevoegd" : "Contactmoment toegevoegd");
+        askFollowUp(lead);
       },
     );
   }

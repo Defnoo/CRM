@@ -15,6 +15,7 @@ export const TENANT_MODELS = {
   LeadTag: "organizationId",
   LeadStageEvent: "organizationId",
   Activity: "organizationId",
+  Task: "organizationId",
   AuditLog: "organizationId",
   OutboxEvent: "organizationId",
 } as const satisfies Record<string, "id" | "organizationId">;

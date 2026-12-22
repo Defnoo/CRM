@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { leadFilterParsers } from "@/lib/lead-filters";
+import { hasLeadFilters, leadFilterParsers } from "@/lib/lead-filters";
 import { LEAD_SOURCES, SOURCE_LABELS, type LeadSource } from "@/lib/leads";
 
 function MultiFilter({
@@ -62,8 +62,7 @@ export function LeadFilters() {
   const { options } = useOrg();
   const [isPending, startTransition] = useTransition();
   const [filters, setFilters] = useQueryStates(leadFilterParsers, { shallow: false, startTransition });
-  const isFiltered =
-    !!filters.zoek || [filters.fase, filters.bron, filters.eigenaar, filters.tag].some((value) => value.length > 0);
+  const isFiltered = hasLeadFilters(filters);
   // Een ander filter begint weer op de eerste pagina.
   const change = (patch: Parameters<typeof setFilters>[0] & object) => setFilters({ ...patch, pagina: null });
 
@@ -106,10 +105,18 @@ export function LeadFilters() {
         value={filters.tag}
         onChange={(tag) => change({ tag })}
       />
+      <Button
+        variant={filters.stap ? "secondary" : "outline"}
+        aria-pressed={!!filters.stap}
+        title="Open leads waarvoor geen taak gepland staat"
+        onClick={() => change({ stap: filters.stap ? null : "geen" })}
+      >
+        Zonder volgende stap
+      </Button>
       {isFiltered && (
         <Button
           variant="ghost"
-          onClick={() => change({ zoek: null, fase: null, bron: null, eigenaar: null, tag: null })}
+          onClick={() => change({ zoek: null, fase: null, bron: null, eigenaar: null, tag: null, stap: null })}
         >
           <XIcon />
           Filters wissen

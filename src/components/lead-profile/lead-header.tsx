@@ -1,12 +1,20 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { ExternalLinkIcon, MailIcon, MessageSquarePlusIcon, PhoneIcon, Trash2Icon } from "lucide-react";
+import {
+  CalendarPlusIcon,
+  ExternalLinkIcon,
+  MailIcon,
+  MessageSquarePlusIcon,
+  PhoneIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { toast } from "sonner";
 import { TagInput } from "@/components/leads/tag-input";
 import { useOrg } from "@/components/org/org-provider";
 import { ColorLabel } from "@/components/shared/color-label";
 import { OptionSelect } from "@/components/shared/select-field";
+import { useTasks } from "@/components/tasks/task-provider";
 import { COMPOSER_ID } from "@/components/timeline/activity-composer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,6 +29,7 @@ import type { LeadProfileData } from "./types";
 export function LeadHeader({ lead }: { lead: LeadProfileData }) {
   const router = useRouter();
   const { slug, options, can } = useOrg();
+  const { askFollowUp } = useTasks();
   const canUpdate = can("lead", "update");
   const { run, isPending } = useAction({ toastErrors: true });
   const { changeStage, isPending: isChangingStage, dialog } = useStageChange();
@@ -62,6 +71,17 @@ export function LeadHeader({ lead }: { lead: LeadProfileData }) {
               <Button variant="outline" size="sm" onClick={() => document.getElementById(COMPOSER_ID)?.focus()}>
                 <MessageSquarePlusIcon />
                 Loggen
+              </Button>
+            )}
+            {can("task", "create") && (
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label="Follow-up plannen"
+                onClick={() => askFollowUp({ id: lead.id, name, company: lead.company })}
+              >
+                <CalendarPlusIcon />
+                Follow-up
               </Button>
             )}
             {lead.email && (

@@ -9,7 +9,7 @@ export type Changes = Record<string, [Json, Json]>;
 export type RecordEntry = {
   /** Bijv. "lead.stage_changed". Ook het type van het outbox-event. */
   action: string;
-  entityType: "Lead" | "Activity" | "Member" | "Organization";
+  entityType: "Lead" | "Activity" | "Task" | "Member" | "Organization";
   entityId: string;
   changes?: Changes;
   /** Zichtbare SYSTEM-regel in de tijdlijn van een lead. */

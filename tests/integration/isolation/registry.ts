@@ -104,6 +104,12 @@ export const ISOLATION_REGISTRY: Record<BusinessModel, Entry> = {
     rls: true,
     foreignLinks: async (other) => [{ leadId: (await newLead(other)).id }],
   },
+  Task: {
+    create: async (ctx) => ({ title: "Extra", dueDate: new Date("2026-12-22"), assigneeId: ctx.actor.userId }),
+    update: { title: "Gewijzigd" },
+    rls: true,
+    foreignLinks: async (other) => [{ leadId: (await newLead(other)).id }, { assigneeId: other.actor.userId }],
+  },
   AuditLog: {
     create: async () => ({ ...logData, action: "test", entityType: "Lead", entityId: "x" }),
     update: { action: "vervalst" },

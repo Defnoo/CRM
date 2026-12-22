@@ -1,17 +1,19 @@
 /**
  * Demo-gegevens voor lokaal gebruik: 3 organisaties, 3 accounts en 300 verzonnen leads met historie.
  * `npm run db:seed:dev` (of met een ander aantal: `npm run db:seed:dev -- 10000`).
- * Werkt alleen op localhost en doet niets als de demo-organisaties er al zijn.
+ * Werkt alleen op localhost. Bestaan de demo-organisaties al, dan komen er hooguit ontbrekende demotaken bij.
  */
 import "dotenv/config";
 import { hashPassword } from "better-auth/crypto";
 import { generateNKeysBetween } from "fractional-indexing";
 import type { Prisma } from "@/generated/prisma/client";
+import { addDays, today } from "@/lib/dates";
 import { CALL_OUTCOMES, LEAD_SOURCES, type SystemMetadata } from "@/lib/leads";
 import { normalizePhone } from "@/lib/normalize/phone";
 import { basePrisma } from "@/server/db/client";
 import { setTenant } from "@/server/db/tenant-client";
 import { provisionOrganization } from "@/server/system/org-provisioning";
+import { toDbDate, toDbTime } from "@/server/tasks/due";
 import { DEMO_ACCOUNTS, DEMO_ORGANIZATIONS, DEMO_PASSWORD } from "./demo-accounts";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -202,6 +204,48 @@ async function seedLeads(organizationId: string, owners: string[], count: number
   );
 }
 
+const TASK_TITLES =
+  "Bellen over het voorstel|Terugbellen|Offerte nasturen|Afspraak inplannen|Connectieverzoek sturen|Follow-up";
+
+/** Taken voor ruim de helft van de open leads, van een week geleden tot over drie weken, plus een paar losse. */
+async function seedTasks(organizationId: string, random: Random) {
+  const { next, pickFrom } = random;
+  await basePrisma().$transaction(async (tx) => {
+    await setTenant(tx, { organizationId, role: "owner" });
+    if (await tx.task.findFirst({ select: { id: true } })) return;
+    const leads = await tx.lead.findMany({
+      where: { deletedAt: null, stage: { type: "OPEN" } },
+      orderBy: { id: "asc" },
+      select: { id: true, ownerId: true },
+    });
+    const now = today("Europe/Amsterdam");
+    const buildTask = (
+      assigneeId: string,
+      leadId: string | null,
+      title: string,
+      isToday = false,
+    ): Prisma.TaskCreateManyInput => {
+      const isDone = !isToday && next() < 0.25;
+      const days = isToday ? 0 : isDone ? -Math.floor(next() * 14) : Math.floor(next() * 28) - 7;
+      return {
+        organizationId,
+        leadId,
+        assigneeId,
+        createdById: assigneeId,
+        title,
+        dueDate: toDbDate(addDays(now, days)),
+        dueTime: next() < 0.3 ? toDbTime(`${9 + Math.floor(next() * 8)}:30`.padStart(5, "0")) : null,
+        ...(isDone ? { completedAt: new Date(Date.now() + days * DAY - DAY / 24), completedById: assigneeId } : {}),
+      };
+    };
+    const tasks = leads.flatMap((lead, index) =>
+      index < 4 || next() < 0.6 ? buildTask(lead.ownerId, lead.id, pickFrom(TASK_TITLES), index < 4) : [],
+    );
+    if (leads[0]) tasks.push(buildTask(leads[0].ownerId, null, "Maandrapport voor de klant maken"));
+    await tx.task.createMany({ data: tasks });
+  });
+}
+
 async function main() {
   const { hostname } = new URL(process.env.DATABASE_URL ?? "postgres://ontbreekt");
   if (!["localhost", "127.0.0.1"].includes(hostname)) {
@@ -211,8 +255,11 @@ async function main() {
   if (!Number.isInteger(total) || total < 1) throw new Error("Geef een geheel aantal leads op.");
 
   const slugs = DEMO_ORGANIZATIONS.map((organization) => organization.slug);
-  if (await basePrisma().organization.findFirst({ where: { slug: { in: slugs } }, select: { id: true } })) {
-    console.log("Demo-seed: de demo-organisaties bestaan al, niets gedaan.");
+  const existing = await basePrisma().organization.findMany({ where: { slug: { in: slugs } }, select: { id: true } });
+  if (existing.length > 0) {
+    // Een demo-database van vóór de taken krijgt die er alsnog bij; verder verandert er niets.
+    for (const [index, { id }] of existing.entries()) await seedTasks(id, createRandom(index + 100));
+    console.log("Demo-seed: de demo-organisaties bestaan al; alleen ontbrekende taken toegevoegd.");
     return;
   }
 
@@ -230,6 +277,7 @@ async function main() {
       owners.push(users.editor);
     }
     await seedLeads(organizationId, owners, Math.round(total * share), createRandom(index + 1));
+    await seedTasks(organizationId, createRandom(index + 100));
   }
   console.log(`Demo-seed: ${DEMO_ORGANIZATIONS.length} organisaties met samen ${total} leads aangemaakt.`);
   console.log(

@@ -39,7 +39,7 @@ type Member = {
   isSelf: boolean;
   mustChangePassword: boolean;
   userId: string;
-  ownsLeads: boolean;
+  hasWork: boolean;
 };
 
 type Confirmation = { kind: "reset" | "remove" | "demote"; member: Member };
@@ -113,7 +113,7 @@ export function MemberList({ orgSlug, members }: { orgSlug: string; members: Mem
   }
 
   const text = confirmation && CONFIRM_TEXT[confirmation.kind];
-  const needsTransfer = !!confirmation && confirmation.kind !== "reset" && confirmation.member.ownsLeads;
+  const needsTransfer = !!confirmation && confirmation.kind !== "reset" && confirmation.member.hasWork;
 
   return (
     <>
@@ -148,7 +148,7 @@ export function MemberList({ orgSlug, members }: { orgSlug: string; members: Mem
                     value={member.role}
                     disabled={isPending}
                     onChange={(role) =>
-                      role === "viewer" && member.ownsLeads
+                      role === "viewer" && member.hasWork
                         ? setConfirmation({ kind: "demote", member })
                         : changeRole(member, role)
                     }
@@ -194,13 +194,13 @@ export function MemberList({ orgSlug, members }: { orgSlug: string; members: Mem
             {needsTransfer && (
               <SelectField
                 id="overdragen-aan"
-                label={`Leads van ${confirmation.member.name} gaan naar`}
+                label={`Leads en taken van ${confirmation.member.name} gaan naar`}
                 value={transferTo}
                 onChange={setTransferTo}
                 options={options.owners
                   .filter((owner) => owner.id !== confirmation.member.userId)
                   .map((owner) => ({ value: owner.id, label: owner.name }))}
-                placeholder="Kies een nieuwe eigenaar"
+                placeholder="Kies wie ze overneemt"
               />
             )}
             <FormError>{error}</FormError>

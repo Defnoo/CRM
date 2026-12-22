@@ -1,7 +1,10 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { LeadFilters, LeadSort } from "@/lib/lead-filters";
+import { today } from "@/lib/dates";
+import { leadName } from "@/lib/leads";
 import type { OrgContext } from "@/server/context/org-context";
+import { fromDbDate, fromDbTime } from "@/server/tasks/due";
 
 export const LEADS_PER_PAGE = 50;
 const MAX_SEARCH_WORDS = 5;
@@ -10,10 +13,17 @@ const MAX_SEARCH_WORDS = 5;
 function searchFilter(query: string): Prisma.LeadWhereInput[] {
   const words = query.replaceAll("\u0000", "").trim().split(/\s+/).filter(Boolean).slice(0, MAX_SEARCH_WORDS);
   return words.map((word) => {
-    const contains = { contains: word, mode: "insensitive" } as const;
+    // Prisma geeft % en _ ongewijzigd door aan ILIKE, waar het jokertekens zijn.
+    const contains = { contains: word.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" } as const;
     return { OR: [{ firstName: contains }, { lastName: contains }, { company: contains }, { email: contains }] };
   });
 }
+
+/** Open leads waar niemand nog iets voor gepland heeft (PRD F7). */
+export const withoutNextStep = {
+  stage: { type: "OPEN" },
+  tasks: { none: { completedAt: null } },
+} satisfies Prisma.LeadWhereInput;
 
 export function leadWhere(filters: LeadFilters): Prisma.LeadWhereInput {
   return {
@@ -22,6 +32,7 @@ export function leadWhere(filters: LeadFilters): Prisma.LeadWhereInput {
     ...(filters.bron.length > 0 ? { source: { in: filters.bron } } : {}),
     ...(filters.eigenaar.length > 0 ? { ownerId: { in: filters.eigenaar } } : {}),
     ...(filters.tag.length > 0 ? { tags: { some: { tagId: { in: filters.tag } } } } : {}),
+    ...(filters.stap === "geen" ? withoutNextStep : {}),
   };
 }
 
@@ -57,23 +68,44 @@ export async function listLeads(ctx: OrgContext, filters: LeadFilters) {
       source: true,
       receivedAt: true,
       lastActivityAt: true,
-      stage: { select: { name: true, color: true } },
+      stage: { select: { name: true, color: true, type: true } },
       owner: { select: { user: { select: { name: true } } } },
       tags: { select: { tag: { select: { id: true, name: true, color: true } } }, orderBy: { tag: { name: "asc" } } },
+      tasks: {
+        where: { completedAt: null },
+        orderBy: [{ dueDate: "asc" }, { dueTime: { sort: "asc", nulls: "last" } }],
+        take: 1,
+        select: { title: true, dueDate: true, dueTime: true },
+      },
     },
   });
   return {
     total,
     page,
     pageCount,
-    leads: leads.map(({ owner, tags, ...lead }) => ({
+    today: today(ctx.organization.timezone),
+    leads: leads.map(({ owner, tags, tasks: [next], ...lead }) => ({
       ...lead,
+      nextTask: next
+        ? { title: next.title, dueDate: fromDbDate(next.dueDate), dueTime: fromDbTime(next.dueTime) }
+        : null,
       ownerName: owner.user.name,
       tags: tags.map(({ tag }) => tag),
     })),
   };
 }
 export type LeadListItem = Awaited<ReturnType<typeof listLeads>>["leads"][number];
+
+/** Voor het kiezen van een lead bij een taak. Zonder zoekterm: de nieuwste leads. */
+export async function searchLeads(ctx: OrgContext, query: string) {
+  const leads = await ctx.db.lead.findMany({
+    where: { AND: searchFilter(query) },
+    orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
+    take: 10,
+    select: { id: true, firstName: true, lastName: true, company: true, email: true },
+  });
+  return leads.map((lead) => ({ id: lead.id, name: leadName(lead), company: lead.company }));
+}
 
 /** `null` als de lead niet bestaat, verwijderd is of bij een andere organisatie hoort. */
 export async function getLead(ctx: OrgContext, leadId: string) {

@@ -82,6 +82,7 @@ model Lead {
   tags        LeadTag[]
   stageEvents LeadStageEvent[]
   activities  Activity[]
+  tasks       Task[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, emailNormalized], map: "Lead_unique_active_email", where: raw("\"deletedAt\" IS NULL AND \"emailNormalized\" IS NOT NULL"))

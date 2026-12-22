@@ -354,7 +354,7 @@ describe("leads overdragen", () => {
     const colleague = await createMemberContext(ctx, "editor");
     const { id: leadId } = await createLead(colleague, input());
     const { id: memberId } = await ctx.db.member.findFirstOrThrow({ where: { userId: colleague.actor.userId } });
-    await expect(updateMemberRole(ctx, { memberId, role: "viewer" })).rejects.toThrow(/eigenaar van leads/);
+    await expect(updateMemberRole(ctx, { memberId, role: "viewer" })).rejects.toThrow(/nog leads of taken/);
     await updateMemberRole(ctx, { memberId, role: "viewer", transferToUserId: ctx.actor.userId });
     expect((await getLead(ctx, leadId))?.ownerId).toBe(ctx.actor.userId);
   });

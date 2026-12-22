@@ -44,3 +44,41 @@ export function fromDateTimeInput(value: string, timeZone: string): Date | null 
   const date = new Date(new TZDate(year, month - 1, day, hour, minute, timeZone).getTime());
   return Number.isNaN(date.getTime()) ? null : date;
 }
+
+/**
+ * Kalenderdatums ("2026-12-22"), zoals de vervaldatum van een taak. Bewust tekst en geen Date: een dag heeft
+ * geen tijdzone. Tekst sorteert en vergelijkt ook goed (`a < b`).
+ */
+export type DateString = string;
+
+const toUtc = (date: DateString) => new Date(`${date}T00:00:00Z`);
+const WEEKDAYS = ["zo", "ma", "di", "wo", "do", "vr", "za"];
+
+/** Welke dag het nu is in de organisatie. */
+export function today(timeZone: string, now = new Date()): DateString {
+  return toDateTimeInput(now, timeZone).slice(0, 10);
+}
+
+export function addDays(date: DateString, days: number): DateString {
+  const result = toUtc(date);
+  result.setUTCDate(result.getUTCDate() + days);
+  return result.toISOString().slice(0, 10);
+}
+
+/** De zondag van de week waarin de datum valt (week = maandag t/m zondag). */
+export function endOfWeek(date: DateString): DateString {
+  return addDays(date, (7 - toUtc(date).getUTCDay()) % 7);
+}
+
+/** "wo 23 dec 2026" */
+export function formatDay(date: DateString): string {
+  return `${WEEKDAYS[toUtc(date).getUTCDay()]} ${formatDate(toUtc(date), "UTC")}`;
+}
+
+/** "Vandaag", "Morgen", "Gisteren" of de datum. */
+export function formatDayRelative(date: DateString, todayDate: DateString): string {
+  if (date === todayDate) return "Vandaag";
+  if (date === addDays(todayDate, 1)) return "Morgen";
+  if (date === addDays(todayDate, -1)) return "Gisteren";
+  return formatDay(date);
+}

@@ -5,10 +5,13 @@ import { createSerializer } from "nuqs/server";
 import { ColorLabel } from "@/components/shared/color-label";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatDate, formatDateTime } from "@/lib/dates";
+import { DueLabel } from "@/components/tasks/due-label";
+import { PlanButton } from "@/components/tasks/plan-button";
+import { formatDate, formatDateTime, type DateString } from "@/lib/dates";
 import { leadFilterParsers, type LeadFilters, type LeadSort } from "@/lib/lead-filters";
 import { leadName, SOURCE_LABELS, type LeadSource } from "@/lib/leads";
 import { orgPath } from "@/lib/routes";
+import type { TaskItem } from "@/lib/tasks";
 
 type Lead = {
   id: string;
@@ -19,9 +22,10 @@ type Lead = {
   source: LeadSource;
   receivedAt: Date;
   lastActivityAt: Date | null;
-  stage: { name: string; color: string };
+  stage: { name: string; color: string; type: "OPEN" | "WON" | "LOST" };
   ownerName: string;
   tags: { id: string; name: string; color: string }[];
+  nextTask: Pick<TaskItem, "title" | "dueDate" | "dueTime"> | null;
 };
 
 const serialize = createSerializer(leadFilterParsers);
@@ -33,6 +37,7 @@ export function LeadTable({
   timezone,
   filters,
   leads,
+  today,
   total,
   page,
   pageCount,
@@ -41,6 +46,7 @@ export function LeadTable({
   timezone: string;
   filters: LeadFilters;
   leads: Lead[];
+  today: DateString;
   total: number;
   page: number;
   pageCount: number;
@@ -77,8 +83,9 @@ export function LeadTable({
               {sortHeader("fase", "Fase")}
               {sortHeader("eigenaar", "Eigenaar", "hidden lg:table-cell")}
               <TableHead className="hidden 2xl:table-cell">Bron</TableHead>
-              <TableHead className="hidden xl:table-cell">Tags</TableHead>
-              {sortHeader("contact", "Laatste contact", "hidden md:table-cell")}
+              <TableHead className="hidden 2xl:table-cell">Tags</TableHead>
+              <TableHead className="hidden md:table-cell">Volgende stap</TableHead>
+              {sortHeader("contact", "Laatste contact", "hidden lg:table-cell")}
               {sortHeader("binnen", "Binnengekomen", "hidden sm:table-cell")}
             </TableRow>
           </TableHeader>
@@ -102,11 +109,11 @@ export function LeadTable({
                   </TableCell>
                   <TableCell className="hidden max-w-48 truncate md:table-cell">{lead.company}</TableCell>
                   <TableCell>
-                    <ColorLabel {...lead.stage} />
+                    <ColorLabel name={lead.stage.name} color={lead.stage.color} />
                   </TableCell>
                   <TableCell className="hidden lg:table-cell">{lead.ownerName}</TableCell>
                   <TableCell className="hidden 2xl:table-cell">{SOURCE_LABELS[lead.source]}</TableCell>
-                  <TableCell className="hidden xl:table-cell">
+                  <TableCell className="hidden 2xl:table-cell">
                     <div className="flex items-center gap-1">
                       {lead.tags.slice(0, 2).map((tag) => (
                         <ColorLabel key={tag.id} name={tag.name} color={tag.color} />
@@ -115,6 +122,16 @@ export function LeadTable({
                     </div>
                   </TableCell>
                   <TableCell className="hidden md:table-cell">
+                    {lead.nextTask ? (
+                      <DueLabel task={lead.nextTask} today={today} title={lead.nextTask.title} />
+                    ) : lead.stage.type !== "OPEN" ? (
+                      "–"
+                    ) : (
+                      // Boven de link die de hele rij beslaat.
+                      <PlanButton className="relative z-10" lead={{ id: lead.id, name, company: lead.company }} />
+                    )}
+                  </TableCell>
+                  <TableCell className="hidden lg:table-cell">
                     {lead.lastActivityAt ? formatDate(lead.lastActivityAt, timezone) : "–"}
                   </TableCell>
                   <TableCell className="hidden sm:table-cell" title={formatDateTime(lead.receivedAt, timezone)}>

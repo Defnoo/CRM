@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { useOrg } from "@/components/org/org-provider";
 import { FormError } from "@/components/shared/form-error";
 import { OptionSelect } from "@/components/shared/select-field";
+import type { TaskLead } from "@/components/tasks/task-provider";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -55,12 +56,12 @@ const FILTER_OPTIONS = [
 ];
 
 export function Timeline({
-  leadId,
+  lead,
   items,
   hasMore,
   now,
 }: {
-  leadId: string;
+  lead: TaskLead;
   items: TimelineItemData[];
   hasMore: boolean;
   now: Date;
@@ -83,7 +84,7 @@ export function Timeline({
         </CardAction>
       </CardHeader>
       <CardContent className="grid gap-4">
-        {can("activity", "create") && <ActivityComposer leadId={leadId} />}
+        {can("activity", "create") && <ActivityComposer lead={lead} />}
         {items.length === 0 ? (
           <p className="py-4 text-center text-sm text-muted-foreground">Niets gevonden voor dit filter</p>
         ) : (

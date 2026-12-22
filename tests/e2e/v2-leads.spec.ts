@@ -1,31 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_ACCOUNTS } from "../../prisma/seed/demo-accounts";
-import { openAs, statusOf } from "./helpers";
+import { addLead, choose, ORG, openAs, skipFollowUp, statusOf, timeline, unique } from "./helpers";
 
 /** Het "klaar als" van fase V2 (ARCHITECTURE.md §5.2), op de gegevens van de demo-seed. */
 
-const ORG = "/o/demo-installatie";
-const unique = () => crypto.randomUUID().slice(0, 8);
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Nieuwe lead" });
-const timeline = (page: Page) => page.getByRole("list", { name: "Tijdlijn" });
-
-async function choose(page: Page, label: string, option: string) {
-  await page.getByRole("combobox", { name: label, exact: true }).click();
-  await page.getByRole("option", { name: option, exact: true }).click();
-}
-
-/** Voegt een lead toe via de dialoog en opent het profiel. */
-async function addLead(page: Page, firstName: string, email = "") {
-  await page.goto(`${ORG}/leads`);
-  await page.getByRole("banner").getByRole("button", { name: "Lead", exact: true }).click();
-  await page.getByLabel("Voornaam").fill(firstName);
-  await page.getByLabel("E-mail").fill(email);
-  await choose(page, "Bron", "LinkedIn");
-  await page.getByRole("button", { name: "Opslaan", exact: true }).click();
-  await page.getByRole("button", { name: "Bekijk lead" }).click();
-  await expect(page).toHaveURL(/\/leads\/[^/]+$/);
-  await expect(page.getByRole("main").getByText(firstName, { exact: true }).first()).toBeVisible();
-}
 
 test("20 leads achter elkaar invoeren met het toetsenbord", async ({ browser }) => {
   test.setTimeout(90_000);
@@ -136,6 +115,7 @@ test("lead bewerken, verliezen met reden en contactmomenten loggen", async ({ br
   await page.keyboard.press("Tab");
   await page.getByLabel("Tekst van het contactmoment").fill("Voicemail ingesproken");
   await page.keyboard.press("Enter");
+  await skipFollowUp(page);
   const moment = timeline(page).getByRole("listitem").filter({ hasText: "Voicemail ingesproken" });
   await expect(moment).toBeVisible();
 
@@ -156,6 +136,7 @@ test("een interne notitie ziet alleen de eigenaar", async ({ browser }) => {
   await owner.getByLabel("Tekst van het contactmoment").fill(secret);
   await owner.getByLabel(/Interne notitie/).check();
   await owner.getByRole("button", { name: "Toevoegen", exact: true }).click();
+  await skipFollowUp(owner);
   await expect(timeline(owner).getByText(secret)).toBeVisible();
 
   for (const account of ["editor", "viewer"] as const) {
@@ -212,7 +193,7 @@ test("een lid met leads verwijderen vraagt om een nieuwe eigenaar", async ({ bro
   await page.getByRole("menuitem", { name: "Lid verwijderen" }).click();
   const confirm = page.getByRole("alertdialog");
   await expect(confirm.getByRole("button", { name: "Verwijderen" })).toBeDisabled();
-  await choose(page, `Leads van ${DEMO_ACCOUNTS.editor.name} gaan naar`, DEMO_ACCOUNTS.consultant.name);
+  await choose(page, `Leads en taken van ${DEMO_ACCOUNTS.editor.name} gaan naar`, DEMO_ACCOUNTS.consultant.name);
   await expect(confirm.getByRole("button", { name: "Verwijderen" })).toBeEnabled();
   // Niet bevestigen: andere tests gebruiken dit account.
   await confirm.getByRole("button", { name: "Annuleren" }).click();
