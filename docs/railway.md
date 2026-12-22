@@ -9,18 +9,18 @@ Railway leest `railway.json` niet meer voor nieuwe services (zie `ARCHITECTURE.m
 1. Railway → **New Project** → **Empty project**. Naam: `lead-crm`.
 2. **+ Create → Database → PostgreSQL**.
 3. Database-service → **Settings → Region**: kies **EU West Metal**. *Kan dat niet op Hobby, stop dan en overleg (besluit 8 in `ARCHITECTURE.md` §0.1).*
-4. Database-service → **Backups**: zet een dagelijks en een wekelijks schema aan als dat kan. Lukt dat niet op Hobby, noteer het dan. In V6 komt er dan een geplande `pg_dump` naar opslag buiten Railway.
+4. Back-ups: de ingebouwde back-ups en PITR van Railway werken **alleen op Pro** (gecontroleerd op 22 december 2026: "only available for Pro workspaces"). Daarom draait er een eigen back-upservice, zie §5.
 
 ## 2. Databaserollen (eenmalig)
 
 De app mag nooit als `postgres` verbinden: een superuser omzeilt RLS.
 
-1. Bedenk twee sterke wachtwoorden (bijv. met een wachtwoordmanager) voor `crm_owner` en `crm_app`.
-2. Kopieer van de database-service de variabele **`DATABASE_PUBLIC_URL`**.
+1. Bedenk drie sterke wachtwoorden (bijv. met een wachtwoordmanager) voor `crm_owner`, `crm_app` en `crm_backup`.
+2. De database heeft standaard geen publiek adres. Maak tijdelijk een TCP-proxy (`railway tcp-proxy create --port 5432 --service Postgres`) en stel daarmee de url voor `postgres` samen. **Verwijder de proxy meteen na stap 3** (`railway tcp-proxy delete`).
 3. Draai lokaal, in deze projectmap, in PowerShell (de waarden worden niet opgeslagen):
 
    ```powershell
-   $env:DATABASE_URL_ADMIN="<DATABASE_PUBLIC_URL>"; $env:CRM_OWNER_PASSWORD="<wachtwoord owner>"; $env:CRM_APP_PASSWORD="<wachtwoord app>"; npm run db:setup
+   $env:DATABASE_URL_ADMIN="<url via de proxy>"; $env:CRM_OWNER_PASSWORD="<wachtwoord owner>"; $env:CRM_APP_PASSWORD="<wachtwoord app>"; $env:CRM_BACKUP_PASSWORD="<wachtwoord backup>"; npm run db:setup
    ```
 
    Het script is idempotent. Opnieuw draaien met nieuwe wachtwoorden werkt de rollen bij.
@@ -56,6 +56,41 @@ De app mag nooit als `postgres` verbinden: een superuser omzeilt RLS.
 - `https://<domein>/api/health` geeft `{"status":"ok","database":"ok","databaseRole":"crm_app"}`.
 - De deploylog toont dat de pre-deploy (`prisma migrate deploy`) geslaagd is.
 - Optioneel tegen productie: `$env:E2E_BASE_URL="https://<domein>"; npm run test:e2e`.
+
+## 5. Back-ups
+
+Service `backup`: elke nacht om 03:00 UTC een `pg_dump` naar de bucket `lead-crm-backups` (EU West, Amsterdam, niet openbaar). Dumps blijven 30 dagen bewaard. Code: `docker/backup/`.
+
+> ⚠️ **De bucket staat bij Railway zelf.** Dat beschermt tegen een kapotte database of een fout in de app, maar niet tegen het verlies van het Railway-account of -project. `ARCHITECTURE.md` §6.4 vraagt om opslag **buiten** Railway: dat moet geregeld zijn vóórdat er echte klantdata in komt.
+
+| Instelling | Waarde |
+|---|---|
+| Bron | dezelfde repo, branch `main` |
+| Dockerfile Path | `docker/backup/Dockerfile` |
+| Cron Schedule | `0 3 * * *` |
+| Restart Policy | Never |
+| Watch Paths | `docker/backup/**` |
+
+| Variabele | Waarde |
+|---|---|
+| `CRM_BACKUP_PASSWORD` | het backup-wachtwoord uit §2 |
+| `BACKUP_DATABASE_URL` | `postgresql://crm_backup:${{CRM_BACKUP_PASSWORD}}@${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}` |
+| `BACKUP_REMOTE` | `:s3:${{lead-crm-backups.BUCKET}}/daily` |
+| `BACKUP_RETENTION_DAYS` | `30` |
+| `RCLONE_S3_PROVIDER` | `Other` |
+| `RCLONE_S3_ACCESS_KEY_ID` | `${{lead-crm-backups.ACCESS_KEY_ID}}` |
+| `RCLONE_S3_SECRET_ACCESS_KEY` | `${{lead-crm-backups.SECRET_ACCESS_KEY}}` |
+| `RCLONE_S3_ENDPOINT` | `${{lead-crm-backups.ENDPOINT}}` |
+| `RCLONE_S3_REGION` | `${{lead-crm-backups.REGION}}` |
+| `RCLONE_S3_FORCE_PATH_STYLE` | `false` |
+| `RCLONE_S3_NO_CHECK_BUCKET` | `true` |
+
+- **Andere opslag:** elke S3-compatibele dienst werkt. Alleen `BACKUP_REMOTE` en de `RCLONE_S3_*`-variabelen veranderen.
+- **Nu een back-up maken:** `railway cron run --service backup --yes`. Resultaat: `railway cron list --service backup` en `railway logs --service backup`.
+- **Terugzetten:** haal de dump op en draai `pg_restore --exit-on-error -d <lege database> <bestand>` als superuser, op een server waar de rollen uit §2 al bestaan. Zet nooit terug over een database met data heen.
+- **Hersteltest:** `docker/backup/test-restore.sh` draait in elke CI-run, met geforceerde RLS. Op 22 december 2026 is ook een echte productiedump (nog zonder bedrijfstabellen) lokaal teruggezet.
+- **Er is geen melding als een back-up mislukt.** Controleer de runs tot die er is met de hand.
+- Bij een nieuwe hoofdversie van Postgres op Railway moeten `docker/backup/Dockerfile`, `docker-compose.yml` en `ci.yml` mee.
 
 ## Later
 

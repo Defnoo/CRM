@@ -526,7 +526,7 @@ AppShell
 ├─ CLAUDE.md                           conventies, woordenlijst, tenantregels, testplicht, commando's
 ├─ THIRD_PARTY_NOTICES.md              MIT-teksten van hergebruikte code (o.a. Atomic CRM, shadcn-blokken)
 ├─ ARCHITECTURE.md                     dit document
-├─ docker-compose.yml                  postgres 17 (mailpit komt erbij zodra e-mail komt)
+├─ docker-compose.yml                  postgres 18 (mailpit komt erbij zodra e-mail komt)
 ├─ docker/postgres/init.sql            maakt crm_owner en crm_app aan, zet pg_trgm aan
 ├─ docs/railway.md                    Railway-inrichting stap voor stap (geen railway.json, zie §6.4)
 ├─ .env.example
@@ -810,19 +810,21 @@ Bewust **niet** toegevoegd: Redis, een aparte API-laag, een state-library (Zusta
 
 | Omgeving | Services | Opmerking |
 |---|---|---|
-| `production` (branch `main`), versie 1 | `web`, `postgres` | EU West (Amsterdam), als dat op Hobby beschikbaar is |
+| `production` (branch `main`), versie 1 | `web`, `Postgres`, `backup` (cron) + bucket `lead-crm-backups` | EU West (Amsterdam) |
 | `staging` | Niet in versie 1 (keuze 13 in §7.6) | Testen gebeurt lokaal en in CI; staging komt erbij als er klantmedewerkers op werken |
 | Vanaf N1 | + `cleanup-cron` | Dagelijkse opschoning (prullenbak, outbox) |
 | Fase 2 van het product | + `worker` (zelfde repo, ander startcommando, pg-boss) | Geen Redis nodig |
 
 **Back-ups in versie 1:** als Railway op Hobby back-ups of PITR biedt, zetten we die aan. Zo niet, dan maken we minimaal een geplande `pg_dump` naar opslag buiten Railway, plus één hersteltest vóór de livegang. Er staat echte klantdata in, dus geen back-up is geen optie.
 
+**Stand 22 december 2026:** back-ups en PITR zijn op Railway alleen beschikbaar op Pro. De nachtelijke `pg_dump` draait en de hersteltest zit in de CI (`docs/railway.md` §5). ⚠️ De dumps staan voorlopig in een bucket bij Railway zelf. Opslag buiten Railway is nog nodig vóór er echte klantdata in komt.
+
 - ⚠️ **Geen `railway.json`.** Railway leest Config as Code (`railway.json`/`railway.toml`) niet meer voor nieuwe services; de vervanger is Infrastructure as Code (`.railway/railway.ts`). In de documentatie daarvan staan (december 2026) geen sleutels voor de pre-deploy-opdracht en de regio. Daarom stellen we de service in via het dashboard of de CLI, vastgelegd in `docs/railway.md`. Overstappen op `.railway/railway.ts` is een klein klusje zodra die sleutels gedocumenteerd zijn.
 - **Build:** Railpack (standaard), `npm run build` (Next.js `output: "standalone"` + kopiëren van de statische bestanden). `npm ci` draait `prisma generate` via `postinstall`.
 - **Pre-deploy:** `npm run db:deploy` (`prisma migrate deploy` als `crm_owner`), later gevolgd door het toepassen van `prisma/rls/*.sql`.
 - **Start:** `npm run start` (standalone-server op `0.0.0.0:$PORT`); healthcheck `/api/health` (controleert de database en meldt de rol, die `crm_app` moet zijn).
 - **Regio:** `europe-west4-drams3a` (EU West Metal, Amsterdam), voor de webservice én de database.
-- **Hobby (railway.com/pricing, december 2026):** $ 5 per maand inclusief $ 5 verbruik, volumes tot 5 GB, altijd aan. Of back-ups en PITR op Hobby werken, staat nergens expliciet. Volgens de documentatie krijgen alleen databases op Pro standaard een back-upschema. Dat controleren we in het dashboard bij het aanmaken.
+- **Hobby (railway.com/pricing, december 2026):** $ 5 per maand inclusief $ 5 verbruik, volumes tot 5 GB, altijd aan. Back-ups en PITR werken alleen op Pro (gecontroleerd via de API).
 - **Cron (vanaf N1):** een aparte Railway-service met een cron-schema (dagelijks 03:00) die `scripts/jobs/daily-cleanup.ts` draait. Liever dan een timer in de webservice, want bij meerdere instanties draait die dan dubbel.
 - **Variabelen versie 1:** `DATABASE_URL`, `DATABASE_URL_MIGRATE`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` (na de eerste login verwijderen), `APP_ENV`.
 - **Later erbij:** `RESEND_API_KEY`, `EMAIL_FROM` (N4); `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `IP_HASH_SECRET`, opslagvariabelen (N5).
@@ -896,7 +898,7 @@ Bewust geaccepteerd. Deze lijst staat ook in `CLAUDE.md`, zodat niemand ze per o
 | 5 | **Als de proef mislukt: geen RLS.** De scheiding steunt dan op de applicatielaag, `organizationId` in alle koppelingen en de isolatietests. | Eén vergeten filter in code die buiten de tenantclient om gaat, wordt niet door de database opgevangen. | N1 (zie keuze 8) |
 | 6 | **Dubbelen bij import worden alleen overgeslagen.** | Bestaande leads worden nooit bijgewerkt via een import. | N6 |
 | 7 | **Geen staging, geen 2FA, vaste standaardfases, initialen in plaats van logo's.** | Omdat er geen 2FA is: tot en met N1 alleen testdata in productie. | N1, N2, N5 |
-| 8 | **Back-ups hangen af van wat Railway Hobby biedt.** | Zie §6.4: minimaal een geplande `pg_dump` buiten Railway. | V6 (inrichten) |
+| 8 | **Back-ups staan voorlopig bij Railway zelf, en er is geen melding als er een mislukt.** | Bij verlies van het Railway-account zijn database en back-ups allebei weg. Zie §6.4 en `docs/railway.md` §5. | Vóór echte klantdata (uiterlijk N1): opslag buiten Railway |
 
 ### 7.6 Open keuzes
 
