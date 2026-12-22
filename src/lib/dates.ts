@@ -65,6 +65,11 @@ export function addDays(date: DateString, days: number): DateString {
   return result.toISOString().slice(0, 10);
 }
 
+/** Aantal kalenderdagen van `from` tot `to`. */
+export function daysBetween(from: DateString, to: DateString): number {
+  return Math.round((toUtc(to).getTime() - toUtc(from).getTime()) / 86_400_000);
+}
+
 /** De zondag van de week waarin de datum valt (week = maandag t/m zondag). */
 export function endOfWeek(date: DateString): DateString {
   return addDays(date, (7 - toUtc(date).getUTCDay()) % 7);

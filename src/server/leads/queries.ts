@@ -49,6 +49,18 @@ function leadOrder(sort: LeadSort, direction: "asc" | "desc"): Prisma.LeadOrderB
   return [...order[sort], { id: "desc" }]; // vaste volgorde bij gelijke waarden, anders verspringt de paginering
 }
 
+/** De eerstvolgende open taak, voor de leadlijst en het bord. */
+export const nextTaskSelect = {
+  where: { completedAt: null },
+  orderBy: [{ dueDate: "asc" }, { dueTime: { sort: "asc", nulls: "last" } }],
+  take: 1,
+  select: { title: true, dueDate: true, dueTime: true },
+} satisfies Prisma.Lead$tasksArgs;
+
+export function toNextTask([task]: { title: string; dueDate: Date; dueTime: Date | null }[]) {
+  return task ? { title: task.title, dueDate: fromDbDate(task.dueDate), dueTime: fromDbTime(task.dueTime) } : null;
+}
+
 export async function listLeads(ctx: OrgContext, filters: LeadFilters) {
   const where = leadWhere(filters);
   const total = await ctx.db.lead.count({ where });
@@ -71,12 +83,7 @@ export async function listLeads(ctx: OrgContext, filters: LeadFilters) {
       stage: { select: { name: true, color: true, type: true } },
       owner: { select: { user: { select: { name: true } } } },
       tags: { select: { tag: { select: { id: true, name: true, color: true } } }, orderBy: { tag: { name: "asc" } } },
-      tasks: {
-        where: { completedAt: null },
-        orderBy: [{ dueDate: "asc" }, { dueTime: { sort: "asc", nulls: "last" } }],
-        take: 1,
-        select: { title: true, dueDate: true, dueTime: true },
-      },
+      tasks: nextTaskSelect,
     },
   });
   return {
@@ -84,11 +91,9 @@ export async function listLeads(ctx: OrgContext, filters: LeadFilters) {
     page,
     pageCount,
     today: today(ctx.organization.timezone),
-    leads: leads.map(({ owner, tags, tasks: [next], ...lead }) => ({
+    leads: leads.map(({ owner, tags, tasks, ...lead }) => ({
       ...lead,
-      nextTask: next
-        ? { title: next.title, dueDate: fromDbDate(next.dueDate), dueTime: fromDbTime(next.dueTime) }
-        : null,
+      nextTask: toNextTask(tasks),
       ownerName: owner.user.name,
       tags: tags.map(({ tag }) => tag),
     })),

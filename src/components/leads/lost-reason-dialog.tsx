@@ -18,12 +18,10 @@ import { FieldGroup } from "@/components/ui/field";
 /** Vraagt waarom een lead verloren is. Invullen hoeft niet; sluiten breekt de wissel af. */
 export function LostReasonDialog({
   stageName,
-  isPending,
   onCancel,
   onConfirm,
 }: {
   stageName: string;
-  isPending: boolean;
   onCancel: () => void;
   onConfirm: (reason: { lostReasonId?: string; lostReasonText?: string }) => void;
 }) {
@@ -62,12 +60,10 @@ export function LostReasonDialog({
             />
           </FieldGroup>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onCancel} disabled={isPending}>
+            <Button type="button" variant="outline" onClick={onCancel}>
               Annuleren
             </Button>
-            <Button type="submit" disabled={isPending}>
-              {isPending ? "Bezig…" : "Verplaatsen"}
-            </Button>
+            <Button type="submit">Verplaatsen</Button>
           </DialogFooter>
         </form>
       </DialogContent>

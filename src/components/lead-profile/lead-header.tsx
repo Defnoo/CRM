@@ -128,7 +128,7 @@ export function LeadHeader({ lead }: { lead: LeadProfileData }) {
               <OptionSelect
                 aria-label="Fase"
                 value={lead.stageId}
-                onChange={(stageId) => changeStage(lead.id, stageId)}
+                onChange={(stageId) => changeStage({ leadId: lead.id, fromStageId: lead.stageId, stageId })}
                 options={options.stages.map((option) => ({
                   value: option.id,
                   label: option.name,

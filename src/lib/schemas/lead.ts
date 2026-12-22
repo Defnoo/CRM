@@ -70,6 +70,9 @@ export const changeLeadStageSchema = z.object({
   stageId: idSchema,
   lostReasonId: idSchema.nullish(),
   lostReasonText: optionalText(200).optional(),
+  /** Plek op het bord: onder deze lead, of anders boven `beforeId`. */
+  afterId: idSchema.nullish(),
+  beforeId: idSchema.nullish(),
 });
 
 export const leadIdSchema = z.object({ leadId: idSchema });

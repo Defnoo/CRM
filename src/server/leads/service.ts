@@ -1,5 +1,4 @@
 import "server-only";
-import { generateKeyBetween } from "fractional-indexing";
 import type { StageEventSource } from "@/generated/prisma/client";
 import { normalizeEmail } from "@/lib/normalize";
 import { normalizePhone } from "@/lib/normalize/phone";
@@ -12,6 +11,7 @@ import {
 import { AppError, isUniqueViolation, MESSAGES } from "@/server/context/errors";
 import type { OrgContext } from "@/server/context/org-context";
 import type { TenantDb } from "@/server/db/tenant-client";
+import { findPosition } from "@/server/pipeline/ordering";
 import { diff, type RecordFn } from "@/server/recorder";
 import { resolveTags } from "@/server/tags/service";
 
@@ -39,16 +39,6 @@ async function requireStage(tx: TenantDb, stageId?: string) {
   });
   if (!stage) throw fieldError("stageId", "Deze fase bestaat niet (meer)");
   return stage;
-}
-
-/** Bovenaan de kolom: nieuwe en verplaatste leads staan vooraan op het bord. */
-async function topPosition(tx: TenantDb, stageId: string): Promise<string> {
-  const first = await tx.lead.findFirst({
-    where: { stageId },
-    orderBy: { position: "asc" },
-    select: { position: true },
-  });
-  return generateKeyBetween(null, first?.position ?? null);
 }
 
 const emailFields = (email: string | null) => ({ email, emailNormalized: email && normalizeEmail(email) });
@@ -104,7 +94,7 @@ export async function createLead(
         data: {
           ...fields,
           organizationId,
-          position: await topPosition(tx, stage.id),
+          position: await findPosition(tx, stage.id), // bovenaan
           stageChangedAt: now,
           createdById: ctx.actor.userId,
         },
@@ -214,7 +204,10 @@ export async function updateLead(ctx: OrgContext, { leadId, ...input }: UpdateLe
   }
 }
 
-/** De enige manier om een fase te wijzigen: profiel, bord, lijst en later bulkacties. */
+/**
+ * De enige manier om een fase te wijzigen: profiel, bord, lijst en later bulkacties. Met `afterId`/`beforeId`
+ * komt de lead op die plek in de kolom, ook als de fase gelijk blijft; anders bovenaan.
+ */
 export async function changeLeadStage(
   ctx: OrgContext,
   input: ChangeLeadStageInput,
@@ -226,6 +219,7 @@ export async function changeLeadStage(
       select: {
         id: true,
         stageId: true,
+        position: true,
         lostReasonId: true,
         lostReasonText: true,
         stage: { select: { name: true } },
@@ -233,7 +227,22 @@ export async function changeLeadStage(
     });
     if (!lead) throw new AppError(LEAD_NOT_FOUND);
     const stage = await requireStage(tx, input.stageId);
-    if (stage.id === lead.stageId) return { stageName: stage.name };
+    // De oude fase in het filter: van twee gelijktijdige wissels gaat er precies één door.
+    const unchanged = { id: lead.id, stageId: lead.stageId };
+    if (stage.id === lead.stageId) {
+      if (!input.afterId && !input.beforeId) return { stageName: stage.name };
+      const position = await findPosition(tx, stage.id, input, lead.id);
+      const { count } = await tx.lead.updateMany({ where: unchanged, data: { position } });
+      if (count === 0) throw new AppError(RETRY);
+      // Alleen de volgorde op het bord: geen tijdlijnregel en geen outbox-event.
+      await record({
+        action: "lead.reordered",
+        entityType: "Lead",
+        entityId: lead.id,
+        changes: diff(lead, { position }),
+      });
+      return { stageName: stage.name };
+    }
 
     // Een verliesreden hoort alleen bij een verloren lead; bij heropenen vervalt hij.
     const isLost = stage.type === "LOST";
@@ -251,10 +260,9 @@ export async function changeLeadStage(
 
     const now = new Date();
     const data = { stageId: stage.id, lostReasonId: reason?.id ?? null, lostReasonText };
-    // De oude fase in het filter: van twee gelijktijdige wissels gaat er precies één door.
     const { count } = await tx.lead.updateMany({
-      where: { id: lead.id, stageId: lead.stageId },
-      data: { ...data, stageChangedAt: now, position: await topPosition(tx, stage.id) },
+      where: unchanged,
+      data: { ...data, stageChangedAt: now, position: await findPosition(tx, stage.id, input, lead.id) },
     });
     if (count === 0) throw new AppError(RETRY);
 

@@ -534,7 +534,7 @@ AppShell
 |---|---|
 | Server Components lezen via `queries`-functies met de context | Alle pagina's |
 | Server Actions via `orgAction`, daarna `revalidatePath` of `router.refresh()` | Alle schrijfacties |
-| TanStack Query met optimistische updates | Alleen het kanbanbord ("Meer laden", slepen) en de zoekresultaten in `Ctrl+K` |
+| Optimistische updates (`useOptimistic`) | Alleen het kanbanbord (slepen). TanStack Query is niet nodig gebleken, zie "Zo is V4 gebouwd" in §5.2 |
 | Url-state met **nuqs** | Filters, sortering, paginering, periodekeuze, tabbladen |
 
 ---
@@ -785,6 +785,18 @@ Uitgangspunt: na fase V5 kan de consultant (en eventueel een klantmedewerker) er
 - **Taken staan niet in de tijdlijn**, alleen in de auditlog (PRD F6: de tijdlijn toont alleen fase- en eigenaarswissels).
 - "Zonder volgende stap" is een filter in de leadlijst (`?stap=geen`) met een link vanaf `/taken`, geen aparte lijst.
 - Gemeten met 10.000 leads: leadlijst 11 ms, takenpagina 9 ms, badge en keuzelijsten samen 6 ms (mediaan, lokaal).
+
+**Zo is V4 gebouwd (22 december 2026), met de afwijkingen van dit document:**
+
+- **Geen TanStack Query** (afwijking van §3 en §6). De pagina rendert het bord op de server; `useOptimistic` verplaatst de kaart meteen en valt bij een fout vanzelf terug op de servergegevens. "Meer laden" staat in de url (`?meer=faseId:100`), zoals bij taken. Dat scheelt een bibliotheek en een tweede cache.
+- **Verplaatsen gaat via `changeLeadStage`**, met de buren (`afterId`/`beforeId`) erbij. De server zoekt de echte buren op (`findPosition` in `src/server/pipeline/ordering.ts`), want door filters en "Meer laden" ziet de browser niet alle kaarten. Alleen de volgorde wijzigen is geen fasewissel: wel een auditregel (`lead.reordered`), geen tijdlijnregel, fase-event of outbox-event.
+- **Posities krijgen een willekeurig staartje.** Anders krijgen twee mensen die tegelijk iets op dezelfde plek zetten dezelfde positie, en past daar later niets meer tussen.
+- **De rekenregels van het bord staan in `src/lib/board.ts`** (puur, met unit-tests); wat dnd-kit nodig heeft staat in `src/components/pipeline/board-dnd.ts`.
+- **De hele kaart is een link.** Klikken of Enter opent het profiel, spatie pakt de kaart op. Slepen is niet verplicht: de fase is ook in het profiel te wijzigen (WCAG 2.5.7).
+- **De verliesreden wordt gevraagd vóór het verzoek**, buiten een React-transition. Een transition die op de dialoog wacht, zou ook elke navigatie ophouden.
+- Gewonnen en Verloren tonen de laatste 30 dagen (vast, niet instelbaar in versie 1). Welke kolommen zijn ingeklapt, onthoudt de browser per organisatie.
+- Dealwaarde op kaart en kolom, het zijpaneel en het instellen van fases horen bij latere fases (§5.4).
+- Gemeten met 10.000 leads: bord 22 ms, kaart verplaatsen 10 ms (mediaan, lokaal); slepen blijft rond 60 beelden per seconde met 1.600 kaarten in beeld.
 
 ### 5.3 Welke tabellen wanneer
 

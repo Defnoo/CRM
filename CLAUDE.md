@@ -66,6 +66,7 @@ formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx
 - Geld in centen (`valueCents`), EUR, getoond als `€ 12.500`. Datums als `21 dec 2026`.
 - Koppelingen tussen bedrijfstabellen zijn samengesteld: `(organizationId, xId)`.
 - **Elke nieuwe bedrijfstabel krijgt RLS in dezelfde migratie** (`ENABLE`, `FORCE`, policy `tenant_isolation`), en komt in `TENANT_MODELS` en in de isolatietest-registry. Datamigraties zetten eerst `app.current_org_id` (zie `ARCHITECTURE.md` §2.2).
+- `Lead.position` (volgorde op het bord) komt altijd uit `findPosition`/`positionBetween` in `src/server/pipeline/ordering.ts`, nooit rechtstreeks uit `generateKeyBetween`.
 - Samengestelde indexen beginnen met `organizationId`.
 - Soft delete alleen op `Lead`. De tenantclient verbergt verwijderde leads vanzelf; noem `deletedAt` expliciet in het filter als je ze nodig hebt. `Pipeline`, `PipelineStage`, `LostReason` (en later `LeadForm`) worden gearchiveerd, nooit hard verwijderd.
 - `LeadStageEvent`, `AuditLog`, `OutboxEvent` zijn append-only. Een nieuwe append-only-tabel: `REVOKE UPDATE, DELETE` in de migratie én toevoegen aan `APPEND_ONLY_TABLES` in `scripts/db-setup-roles.ts`.

@@ -8,7 +8,7 @@ const NETWORK_ERROR = "Geen verbinding met de server. Probeer het opnieuw.";
 
 /**
  * Voert een Server Action uit en houdt de status en Nederlandse foutmeldingen bij.
- * `toastErrors`: voor knoppen en keuzelijsten zonder eigen plek voor een foutmelding.
+ * `run` geeft terug of het gelukt is. `toastErrors`: voor knoppen en keuzelijsten zonder eigen plek voor een foutmelding.
  */
 export function useAction({ toastErrors = false } = {}) {
   // Bewust geen useTransition: die blijft "bezig" tot ook de pagina erachter ververst is. Wie snel
@@ -26,7 +26,7 @@ export function useAction({ toastErrors = false } = {}) {
     action: () => Promise<ActionResult<T>>,
     onSuccess?: (data: T) => void,
     onFieldErrors?: (fieldErrors: FieldErrors) => void,
-  ) {
+  ): Promise<boolean> {
     reset();
     setIsPending(true);
 
@@ -39,12 +39,13 @@ export function useAction({ toastErrors = false } = {}) {
     setIsPending(false);
     if (result.ok) {
       onSuccess?.(result.data);
-      return;
+      return true;
     }
     setFieldErrors(result.fieldErrors ?? {});
     if (result.fieldErrors) onFieldErrors?.(result.fieldErrors);
     setError(result.error);
     if (toastErrors) toast.error(Object.values(result.fieldErrors ?? {})[0] ?? result.error);
+    return false;
   }
 
   return { run, reset, isPending, error, fieldErrors };

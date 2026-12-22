@@ -21,7 +21,7 @@ export type NavItem = {
 
 export const NAV_ITEMS: NavItem[] = [
   { segment: "dashboard", label: "Dashboard", icon: LayoutDashboardIcon, available: true },
-  { segment: "pipeline", label: "Pipeline", icon: SquareKanbanIcon },
+  { segment: "pipeline", label: "Pipeline", icon: SquareKanbanIcon, available: true },
   { segment: "leads", label: "Leads", icon: UsersIcon, available: true },
   { segment: "taken", label: "Taken", icon: ListTodoIcon, available: true },
   { segment: "import", label: "Import", icon: UploadIcon },

@@ -58,11 +58,13 @@ function MultiFilter({
   );
 }
 
-export function LeadFilters() {
-  const { options } = useOrg();
+/** Filters boven de leadlijst en (`isBoard`) het kanbanbord, dat de fases al als kolommen toont. */
+export function LeadFilters({ isBoard = false }: { isBoard?: boolean }) {
+  const { options, user, can } = useOrg();
   const [isPending, startTransition] = useTransition();
   const [filters, setFilters] = useQueryStates(leadFilterParsers, { shallow: false, startTransition });
   const isFiltered = hasLeadFilters(filters);
+  const onlyMine = filters.eigenaar.length === 1 && filters.eigenaar[0] === user.id;
   // Een ander filter begint weer op de eerste pagina.
   const change = (patch: Parameters<typeof setFilters>[0] & object) => setFilters({ ...patch, pagina: null });
 
@@ -81,12 +83,14 @@ export function LeadFilters() {
           }
         />
       </div>
-      <MultiFilter
-        label="Fase"
-        options={options.stages.map((stage) => ({ value: stage.id, label: stage.name, color: stage.color }))}
-        value={filters.fase}
-        onChange={(fase) => change({ fase })}
-      />
+      {!isBoard && (
+        <MultiFilter
+          label="Fase"
+          options={options.stages.map((stage) => ({ value: stage.id, label: stage.name, color: stage.color }))}
+          value={filters.fase}
+          onChange={(fase) => change({ fase })}
+        />
+      )}
       <MultiFilter
         label="Bron"
         options={LEAD_SOURCES.map((value) => ({ value, label: SOURCE_LABELS[value] }))}
@@ -105,14 +109,26 @@ export function LeadFilters() {
         value={filters.tag}
         onChange={(tag) => change({ tag })}
       />
-      <Button
-        variant={filters.stap ? "secondary" : "outline"}
-        aria-pressed={!!filters.stap}
-        title="Open leads waarvoor geen taak gepland staat"
-        onClick={() => change({ stap: filters.stap ? null : "geen" })}
-      >
-        Zonder volgende stap
-      </Button>
+      {isBoard ? (
+        can("lead", "update") && (
+          <Button
+            variant={onlyMine ? "secondary" : "outline"}
+            aria-pressed={onlyMine}
+            onClick={() => change({ eigenaar: onlyMine ? null : [user.id] })}
+          >
+            Alleen mijn leads
+          </Button>
+        )
+      ) : (
+        <Button
+          variant={filters.stap ? "secondary" : "outline"}
+          aria-pressed={!!filters.stap}
+          title="Open leads waarvoor geen taak gepland staat"
+          onClick={() => change({ stap: filters.stap ? null : "geen" })}
+        >
+          Zonder volgende stap
+        </Button>
+      )}
       {isFiltered && (
         <Button
           variant="ghost"
