@@ -12,7 +12,6 @@ const session = vi.hoisted(() => ({ user: null as SessionUser | null }));
 vi.mock("@/server/auth/session", () => ({ getSessionUser: async () => session.user }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-const accountActions = await import("@/server/account/actions");
 const memberActions = await import("@/server/members/actions");
 const organizationActions = await import("@/server/organizations/actions");
 

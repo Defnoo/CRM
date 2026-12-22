@@ -15,7 +15,9 @@ export type SessionUser = {
 
 /** De ingelogde gebruiker, vers uit de database (geen cookie-cache). `null` = niet ingelogd of geblokkeerd. */
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
-  const session = await getAuth().api.getSession({ headers: await headers() });
+  // Eerst de headers: tijdens de build stopt Next.js hier met vooraf renderen, vóór er geheimen nodig zijn.
+  const requestHeaders = await headers();
+  const session = await getAuth().api.getSession({ headers: requestHeaders });
   if (!session || session.user.banned) return null;
   const { user } = session;
   return {
