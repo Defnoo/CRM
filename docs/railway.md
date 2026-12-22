@@ -113,6 +113,17 @@ Service `backup`: elke nacht om 03:00 UTC een `pg_dump` naar de bucket `lead-crm
 | `RCLONE_S3_FORCE_PATH_STYLE` | `false` |
 | `RCLONE_S3_NO_CHECK_BUCKET` | `true` |
 
+### Overzetten naar Cloudflare R2
+
+Gekozen op 23 december 2026, omdat de back-ups buiten Railway moeten staan. De tabel hierboven beschrijft de bucket bij Railway totdat dit gedaan is.
+
+1. Maak een account op [dash.cloudflare.com](https://dash.cloudflare.com) en zet tweestapsverificatie aan. Open **R2 object storage** en rond de aanmelding af (vraagt een betaalmethode; de eerste 10 GB per maand is gratis).
+2. **Create bucket** → naam `lead-crm-backups` → **Location: Specify jurisdiction → European Union (EU)**. Dit is achteraf niet te wijzigen. Laat openbare toegang uit.
+3. R2-overzicht → **Account Details → API Tokens → Manage → Create Account API token**. Permission **Object Read & Write**, alleen voor de bucket `lead-crm-backups`, zonder einddatum. Bewaar de Access Key ID en de Secret Access Key in je wachtwoordmanager; je ziet ze maar één keer.
+4. Start Docker Desktop en draai `npm run backup:r2`. Het script vraagt om de gegevens, test ze met een proefbestand en zet ze dan pas bij de service `backup`.
+5. Deploy `backup` opnieuw, maak een back-up (zie hieronder) en zet die als proef lokaal terug.
+6. Daarna kan de oude bucket bij Railway weg. Daar wordt niets meer opgeruimd.
+
 - **Andere opslag:** elke S3-compatibele dienst werkt. Alleen `BACKUP_REMOTE` en de `RCLONE_S3_*`-variabelen veranderen.
 - **Nu een back-up maken:** `railway cron run --service backup --yes`. Resultaat: `railway cron list --service backup` en `railway logs --service backup`.
 - **Terugzetten:** haal de dump op en draai `pg_restore --exit-on-error -d <lege database> <bestand>` als superuser, op een server waar de rollen uit §2 al bestaan. Zet nooit terug over een database met data heen.

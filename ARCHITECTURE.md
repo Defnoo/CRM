@@ -998,7 +998,7 @@ Bewust geaccepteerd. Deze lijst staat ook in `CLAUDE.md`, zodat niemand ze per o
 | 5 | **Als de proef mislukt: geen RLS.** De scheiding steunt dan op de applicatielaag, `organizationId` in alle koppelingen en de isolatietests. | Eén vergeten filter in code die buiten de tenantclient om gaat, wordt niet door de database opgevangen. | N1 (zie keuze 8) |
 | 6 | **Dubbelen bij import worden alleen overgeslagen.** | Bestaande leads worden nooit bijgewerkt via een import. | N6 |
 | 7 | **Geen staging, vaste standaardfases, initialen in plaats van logo's.** (2FA is er sinds N1.) | | N2, N5 |
-| 8 | **Back-ups staan voorlopig bij Railway zelf, en er is geen melding als er een mislukt.** | Bij verlies van het Railway-account zijn database en back-ups allebei weg. Zie §6.4 en `docs/railway.md` §5. | Vóór echte klantdata: opslag buiten Railway. **Staat nog open** (vraagt een account van de opdrachtgever). |
+| 8 | **Back-ups staan voorlopig bij Railway zelf, en er is geen melding als er een mislukt.** | Bij verlies van het Railway-account zijn database en back-ups allebei weg. Zie §6.4 en `docs/railway.md` §5. | Vóór echte klantdata: opslag buiten Railway. Gekozen: Cloudflare R2 met EU-jurisdictie (23 december 2026). **Nog niet gekoppeld**; stappen in `docs/railway.md` §5. |
 
 ### 7.6 Open keuzes
 

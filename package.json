@@ -21,7 +21,8 @@
     "db:seed:dev": "tsx --conditions=react-server prisma/seed/dev.ts",
     "db:release": "npm run db:deploy && npm run db:seed",
     "postinstall": "prisma generate",
-    "job:cleanup": "tsx --conditions=react-server scripts/jobs/daily-cleanup.ts"
+    "job:cleanup": "tsx --conditions=react-server scripts/jobs/daily-cleanup.ts",
+    "backup:r2": "node scripts/setup-r2-backup.mjs"
   },
   "dependencies": {
     "@date-fns/tz": "^1.5.0",

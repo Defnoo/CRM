@@ -132,6 +132,7 @@ Hosting: Railway Hobby, één omgeving `production`, **regio EU West (Amsterdam)
 | `npm run db:seed:dev` | Demo-gegevens: 3 organisaties, 3 accounts, 300 leads en taken (alleen localhost; accounts in `prisma/seed/demo-accounts.ts`) |
 | `npm run db:release` | Migraties + seed (pre-deploy op Railway) |
 | `npm run job:cleanup` | Dagelijkse opschoning (cron-service op Railway): prullenbak na 30 dagen, outbox, verlopen sessies |
+| `npm run backup:r2` | Back-ups overzetten naar Cloudflare R2: vraagt en test de sleutels (`docs/railway.md` §5) |
 | `npm run dev` | Ontwikkelserver |
 | `npm run lint` · `npm run typecheck` · `npm run format:check` | Controles (lint bewaakt de tenantregels) |
 | `npm test` | Vitest (unit + integratie; maakt zelf de wegwerpdatabase `crm_test`) |
