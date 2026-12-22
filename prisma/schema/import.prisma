@@ -1,0 +1,45 @@
+// CSV-import (ARCHITECTURE.md §1.3). RLS en checks staan in de migratie.
+
+enum ImportStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+/// Versie 1 kent alleen SKIP; de andere twee komen in N6.
+enum DuplicateStrategy {
+  SKIP
+  FILL_EMPTY
+  OVERWRITE
+}
+
+/// Eén import. Wie, wanneer, welk bestand en de aantallen; de inhoud van het bestand bewaren we niet.
+model ImportJob {
+  id                String            @id @default(uuid(7))
+  organizationId    String
+  fileName          String
+  sheetName         String?
+  status            ImportStatus      @default(PENDING)
+  totalRows         Int
+  createdCount      Int               @default(0)
+  updatedCount      Int               @default(0)
+  skippedCount      Int               @default(0)
+  errorCount        Int               @default(0)
+  mapping           Json // [{ column, field }]
+  defaults          Json // bron, fase, eigenaar en tags voor alle rijen
+  duplicateStrategy DuplicateStrategy @default(SKIP)
+  errorRows         Json              @default("[]") // blijft leeg in versie 1 (§5.3)
+  createdById       String?
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+  startedAt         DateTime?         @db.Timestamptz(3)
+  finishedAt        DateTime?         @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  leads        Lead[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, createdAt])
+}

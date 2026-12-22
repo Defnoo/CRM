@@ -13,6 +13,7 @@ describe("switchTargetPath", () => {
     ["/o/a/pipeline", "/o/b/pipeline"],
     ["/o/a/taken", "/o/b/taken"],
     ["/o/a/leads/0192-abc", "/o/b/leads"],
+    ["/o/a/import", "/o/b/import"],
     ["/o/a/import/0192-abc", "/o/b/import"],
     ["/o/a/instellingen", "/o/b/instellingen"],
     ["/o/a/instellingen/leden", "/o/b/instellingen/leden"],
@@ -25,9 +26,11 @@ describe("switchTargetPath", () => {
     expect(switchTargetPath(from, "b", "owner")).toBe(to);
   });
 
-  it("gaat naar het dashboard als je in het doel geen eigenaar bent", () => {
+  it("gaat naar het dashboard als je in het doel de rechten mist", () => {
     expect(switchTargetPath("/o/a/instellingen/leden", "b", "editor")).toBe("/o/b/dashboard");
     expect(switchTargetPath("/o/a/leads", "b", "viewer")).toBe("/o/b/leads");
+    expect(switchTargetPath("/o/a/import", "b", "editor")).toBe("/o/b/import");
+    expect(switchTargetPath("/o/a/import", "b", "viewer")).toBe("/o/b/dashboard");
   });
 });
 

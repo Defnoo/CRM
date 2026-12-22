@@ -772,7 +772,7 @@ Uitgangspunt: na fase V5 kan de consultant (en eventueel een klantmedewerker) er
 - **Fase- en eigenaarsnamen in de tijdlijn zijn momentopnames.** Een hernoemde fase verandert oude regels niet.
 - **Overdracht van leads** is verplicht bij het verwijderen van een lid en bij de wissel naar "Alleen lezen", ook voor verwijderde leads.
 - **Gewone tabel in plaats van TanStack Table.** Sorteren, filteren en bladeren gebeuren op de server; TanStack voegt pas iets toe met bulkselectie en een kolomkiezer (N-fase).
-- **`importJobId` heeft nog geen FK**; die komt met de tabel `ImportJob` in V5.
+- `importJobId` kreeg zijn FK in V5, samen met de tabel `ImportJob`.
 
 **Zo is V3 gebouwd (22 december 2026):**
 
@@ -797,6 +797,20 @@ Uitgangspunt: na fase V5 kan de consultant (en eventueel een klantmedewerker) er
 - Gewonnen en Verloren tonen de laatste 30 dagen (vast, niet instelbaar in versie 1). Welke kolommen zijn ingeklapt, onthoudt de browser per organisatie.
 - Dealwaarde op kaart en kolom, het zijpaneel en het instellen van fases horen bij latere fases (§5.4).
 - Gemeten met 10.000 leads: bord 22 ms, kaart verplaatsen 10 ms (mediaan, lokaal); slepen blijft rond 60 beelden per seconde met 1.600 kaarten in beeld.
+
+**Zo is V5 gebouwd (22 december 2026), met de afwijkingen van dit document:**
+
+- **Eén set regels voor browser en server.** `planRows` in `src/lib/import/rows.ts` bepaalt of een rij nieuw, dubbel of fout is. De controle vooraf en de import draaien dezelfde code; de server vertrouwt de uitkomst van de browser niet.
+- **`insertLeads` is de enige plek waar leads ontstaan** (`src/server/leads/service.ts`). `createLead` maakt er één, de import een hele batch in één transactie, met dezelfde fase-events, tijdlijn, audit en outbox. `upsertLeadByEmail` is er voor het formulier (N-fase), niet voor de import: die zou per rij een transactie openen.
+- **Een batch twee keer sturen is veilig.** De server vergrendelt de `ImportJob` en vergelijkt `offset` met de tellers. Valt de verbinding weg, dan probeert de browser het twee keer opnieuw en biedt daarna "Verder gaan" aan.
+- **Een batch die blijft mislukken** telt als fout en komt in de foutrijen; de rest gaat door. Een batch is maximaal 500 rijen en 800 kB (een Server Action mag 1 MB zijn).
+- **Een los aanhalingsteken keurt het hele bestand af**, met het rijnummer. Rijen smelten anders ongemerkt samen.
+- **De volgorde van het bestand blijft bewaard** op het bord, ook over batches heen.
+- **Geen aparte pagina `import/[jobId]` en geen lijst met eerdere imports.** Het rapport staat aan het eind van de wizard. Terugvinden kan via de tag `import-JJJJ-MM-DD` en de tijdlijn. Wie, wanneer, welk bestand en de aantallen staan in `ImportJob`.
+- Een import die halverwege stopt (tabblad gesloten) houdt status `RUNNING` met de juiste tellers. Bij opnieuw importeren wordt overgeslagen wat er al staat, behalve rijen zonder e-mailadres: die komen er dubbel in.
+- Kolommen voor bron, eigenaar en tags uit het bestand worden niet gelezen; die gelden voor het hele bestand. Een kolom "Naam" komt als geheel in Voornaam.
+- Gemeten (lokaal): 1.000 rijen in ongeveer 3 seconden; 10.000 rijen van samen 8,6 MB in 11 seconden.
+- `docs/voorbeeld-import.csv` is een testbestand (Windows-1252, 945 nieuw, 50 dubbel, 5 fout) en wordt ook door de tests gebruikt.
 
 ### 5.3 Welke tabellen wanneer
 

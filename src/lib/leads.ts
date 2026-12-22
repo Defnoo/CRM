@@ -38,6 +38,7 @@ export const OUTCOME_LABELS: Record<CallOutcome, string> = {
 /** Wat er automatisch in de tijdlijn komt. Bevat namen zoals ze op dat moment waren. */
 export type SystemMetadata =
   | { event: "lead_created"; stage: string }
+  | { event: "lead_imported"; importJobId: string; fileName: string }
   | { event: "stage_changed"; from: string; to: string; lostReason?: string }
   | { event: "owner_changed"; from: string; to: string };
 
@@ -45,6 +46,8 @@ export function systemText(metadata: SystemMetadata): string {
   switch (metadata.event) {
     case "lead_created":
       return `Lead aangemaakt in ${metadata.stage}`;
+    case "lead_imported":
+      return `Geïmporteerd uit ${metadata.fileName}`;
     case "stage_changed":
       return `Fase gewijzigd van ${metadata.from} naar ${metadata.to}${metadata.lostReason ? ` (${metadata.lostReason})` : ""}`;
     case "owner_changed":

@@ -45,7 +45,7 @@ export default async function OrgLayout({ params, children }: Props) {
           <AppShell
             user={user}
             organizations={memberships}
-            current={{ slug: ctx.organization.slug, canManageSettings: ctx.can("settings", "manage"), dueTaskCount }}
+            current={{ slug: ctx.organization.slug, role: actor.role, dueTaskCount }}
           >
             {children}
           </AppShell>

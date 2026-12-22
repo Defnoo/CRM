@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { LeadFilters } from "@/components/leads/lead-filters";
 import { LeadTable } from "@/components/leads/lead-table";
 import { NewLeadButton } from "@/components/leads/quick-lead";
 import { Page } from "@/components/shell/page";
+import { Button } from "@/components/ui/button";
 import { hasLeadFilters, loadLeadFilters } from "@/lib/lead-filters";
+import { orgPath } from "@/lib/routes";
 import { requireOrgPage } from "@/server/context/org-context";
 import { listLeads } from "@/server/leads/queries";
 
@@ -14,6 +17,7 @@ export default async function LeadsPage({ params, searchParams }: PageProps<"/o/
   const filters = await loadLeadFilters(searchParams);
   const result = await listLeads(ctx, filters);
   const isFiltered = hasLeadFilters(filters);
+  const canImport = ctx.can("import", "create");
 
   return (
     <Page title="Leads">
@@ -24,9 +28,22 @@ export default async function LeadsPage({ params, searchParams }: PageProps<"/o/
         <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-16 text-center">
           <p className="font-medium">{isFiltered ? "Geen leads gevonden" : "Nog geen leads"}</p>
           <p className="text-sm text-muted-foreground">
-            {isFiltered ? "Pas de filters aan of wis ze." : "Hier komen alle leads van deze klant."}
+            {isFiltered
+              ? "Pas de filters aan of wis ze."
+              : canImport
+                ? "Voeg je eerste lead toe of importeer een bestand."
+                : "Hier komen alle leads van deze klant."}
           </p>
-          {!isFiltered && <NewLeadButton />}
+          {!isFiltered && (
+            <div className="flex gap-2">
+              <NewLeadButton />
+              {canImport && (
+                <Button asChild size="sm" variant="outline">
+                  <Link href={orgPath(ctx.organization.slug, "import")}>Importeren</Link>
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </Page>

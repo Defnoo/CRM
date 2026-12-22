@@ -7,6 +7,7 @@ import type { OrgRole } from "@/server/auth/permissions";
 import type { SessionUser } from "@/server/auth/session";
 import type { OrgContext } from "@/server/context/org-context";
 import { basePrisma } from "@/server/db/client";
+import { startImport } from "@/server/imports/service";
 import { createLead, softDeleteLead } from "@/server/leads/service";
 import { createTask } from "@/server/tasks/service";
 import { addToOrganization, createOrganization, createUser } from "../../helpers/factories";
@@ -15,6 +16,7 @@ const session = vi.hoisted(() => ({ user: null as SessionUser | null }));
 vi.mock("@/server/auth/session", () => ({ getSessionUser: async () => session.user }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
+const importActions = await import("@/server/imports/actions");
 const activityActions = await import("@/server/activities/actions");
 const leadActions = await import("@/server/leads/actions");
 const taskActions = await import("@/server/tasks/actions");
@@ -28,6 +30,7 @@ type Target = {
   deletedLeadId: string;
   activityId: string;
   taskId: string;
+  importJobId: string;
 };
 type OrgCase = {
   run: (slug: string, target: Target) => Promise<ActionResult<unknown>>;
@@ -112,11 +115,37 @@ const ORG_ACTIONS: Record<string, OrgCase> = {
   },
   deleteTaskAction: { run: (slug, { taskId }) => taskActions.deleteTaskAction(slug, { taskId }), allowed: "editor" },
   searchLeadsAction: { run: (slug) => leadActions.searchLeadsAction(slug, { query: "doel" }), allowed: "editor" },
+  checkImportEmailsAction: {
+    run: (slug) => importActions.checkImportEmailsAction(slug, { emails: [newEmail()] }),
+    allowed: "editor",
+  },
+  startImportAction: { run: (slug) => importActions.startImportAction(slug, importInput()), allowed: "editor" },
+  importBatchAction: {
+    run: (slug, { importJobId }) =>
+      importActions.importBatchAction(slug, {
+        jobId: importJobId,
+        offset: 0,
+        rows: [{ values: { firstName: "Rij" } }],
+      }),
+    allowed: "editor",
+  },
   deleteActivityAction: {
     run: (slug, { activityId }) => activityActions.deleteActivityAction(slug, { activityId }),
     allowed: "editor",
   },
 };
+const importInput = () => ({
+  fileName: "leads.csv",
+  totalRows: 1,
+  mapping: [{ column: "Voornaam", field: "firstName" as const }],
+  defaults: {
+    source: "EVENT" as const,
+    sourceDetail: null,
+    stageId: nextStageId,
+    ownerId: ownerCtx.actor.userId,
+    tags: [],
+  },
+});
 const USER_ACTIONS = ["createOrganizationAction", "changePasswordAction", "signOutAction"];
 
 let slug: string;
@@ -156,6 +185,7 @@ beforeEach(async () => {
     data: { organizationId, leadId: lead.id, type: "NOTE", body: "Notitie", createdById: users.editor.id },
   });
   const task = await createTask(ownerCtx, { title: "Taak", dueDate: "2026-12-22", leadId: lead.id });
+  const { jobId } = await startImport(ownerCtx, importInput());
   target = {
     memberId: member.id,
     userId: user.id,
@@ -163,6 +193,7 @@ beforeEach(async () => {
     deletedLeadId: deleted.id,
     activityId: activity.id,
     taskId: task.id,
+    importJobId: jobId,
   };
 });
 

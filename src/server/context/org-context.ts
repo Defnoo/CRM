@@ -4,7 +4,12 @@ import { forbidden, notFound } from "next/navigation";
 import { can, isOrgRole, type OrgRole, type Permission } from "@/server/auth/permissions";
 import { requireUser, type SessionUser } from "@/server/auth/session";
 import { basePrisma } from "@/server/db/client";
-import { createTenantDb, runTenantTransaction, type TenantDb } from "@/server/db/tenant-client";
+import {
+  createTenantDb,
+  runTenantTransaction,
+  type TenantDb,
+  type TransactionOptions,
+} from "@/server/db/tenant-client";
 import { createRecorder, type RecordFn } from "@/server/recorder";
 
 export type OrgContext = {
@@ -14,7 +19,7 @@ export type OrgContext = {
   /** Tenant-gebonden databaseclient: elke query is al beperkt tot deze organisatie. */
   db: TenantDb;
   /** Eén transactie voor een schrijfactie, met `record` voor audit, tijdlijn en outbox in dezelfde transactie. */
-  transaction: <T>(fn: (tx: TenantDb, record: RecordFn) => Promise<T>) => Promise<T>;
+  transaction: <T>(fn: (tx: TenantDb, record: RecordFn) => Promise<T>, options?: TransactionOptions) => Promise<T>;
 };
 
 /**
@@ -49,7 +54,8 @@ export async function loadOrgContext(
     actor,
     can: (...permission) => can({ role, isPlatformAdmin: user.isPlatformAdmin }, ...permission),
     db: createTenantDb(scope),
-    transaction: (fn) => runTenantTransaction(scope, (tx) => fn(tx, createRecorder(tx, organization.id, actor))),
+    transaction: (fn, options) =>
+      runTenantTransaction(scope, (tx) => fn(tx, createRecorder(tx, organization.id, actor)), options),
   };
 }
 

@@ -1,5 +1,6 @@
 import "server-only";
 import type { StageEventSource } from "@/generated/prisma/client";
+import type { SystemMetadata } from "@/lib/leads";
 import { normalizeEmail } from "@/lib/normalize";
 import { normalizePhone } from "@/lib/normalize/phone";
 import {
@@ -11,7 +12,7 @@ import {
 import { AppError, isUniqueViolation, MESSAGES } from "@/server/context/errors";
 import type { OrgContext } from "@/server/context/org-context";
 import type { TenantDb } from "@/server/db/tenant-client";
-import { findPosition } from "@/server/pipeline/ordering";
+import { findPosition, findPositions } from "@/server/pipeline/ordering";
 import { diff, type RecordFn } from "@/server/recorder";
 import { resolveTags } from "@/server/tags/service";
 
@@ -60,68 +61,107 @@ async function explainConflict(ctx: OrgContext, error: unknown, email?: string |
   return new AppError(RETRY);
 }
 
-/** De enige manier om een lead te maken: dialoog, import en later formulier en API. */
+/** Wat bij een import voor alle rijen gelijk is; de rest verschilt per lead. */
+type SharedLeadInput = Pick<CreateLeadInput, "source" | "sourceDetail" | "stageId" | "ownerId" | "tags">;
+export type LeadContactInput = Omit<CreateLeadInput, keyof SharedLeadInput>;
+
+/**
+ * De enige plek waar leads ontstaan: één uit de dialoog of een batch uit een import. Draait binnen de transactie
+ * van de aanroeper. Bovenaan de kolom, in de volgorde van `leads`.
+ */
+export async function insertLeads(
+  ctx: OrgContext,
+  tx: TenantDb,
+  record: RecordFn,
+  leads: LeadContactInput[],
+  shared: SharedLeadInput,
+  source: StageEventSource,
+  importJob?: { id: string; fileName: string },
+): Promise<{ id: string }[]> {
+  const organizationId = ctx.organization.id;
+  const stage = await requireStage(tx, shared.stageId);
+  const owner = await requireAssignableMember(tx, shared.ownerId ?? ctx.actor.userId);
+  const tags = await resolveTags(tx, organizationId, shared.tags ?? []);
+  if (leads.length === 0) return [];
+  const positions = await findPositions(tx, stage.id, leads.length, importJob?.id);
+  const now = new Date();
+
+  const rows = leads.map((lead) => ({
+    firstName: lead.firstName ?? null,
+    lastName: lead.lastName ?? null,
+    company: lead.company ?? null,
+    jobTitle: lead.jobTitle ?? null,
+    ...emailFields(lead.email ?? null),
+    ...phoneFields(lead.phone ?? null),
+    linkedinUrl: lead.linkedinUrl ?? null,
+    website: lead.website ?? null,
+    source: shared.source,
+    sourceDetail: shared.source === "OTHER" ? (shared.sourceDetail ?? null) : null,
+    notes: lead.notes ?? null,
+    receivedAt: lead.receivedAt ?? now,
+    stageId: stage.id,
+    ownerId: owner.userId,
+  }));
+  const inserted = await tx.lead.createManyAndReturn({
+    data: rows.map((row, index) => ({
+      ...row,
+      organizationId,
+      position: positions[index],
+      stageChangedAt: now,
+      importJobId: importJob?.id,
+      createdById: ctx.actor.userId,
+    })),
+    select: { id: true, position: true },
+  });
+  // De database belooft geen volgorde; de positie is wel uniek binnen deze batch.
+  const idAt = new Map(inserted.map(({ id, position }) => [position, id]));
+  const created = positions.map((position) => ({ id: idAt.get(position)! }));
+
+  if (tags.length > 0) {
+    await tx.leadTag.createMany({
+      data: created.flatMap(({ id }) => tags.map((tag) => ({ organizationId, leadId: id, tagId: tag.id }))),
+    });
+  }
+  await tx.leadStageEvent.createMany({
+    data: created.map(({ id }) => ({
+      organizationId,
+      leadId: id,
+      toStageId: stage.id,
+      source,
+      changedById: ctx.actor.userId,
+    })),
+  });
+  const tagNames = tags.length > 0 ? tags.map((tag) => tag.name) : null;
+  const metadata: SystemMetadata = importJob
+    ? { event: "lead_imported", importJobId: importJob.id, fileName: importJob.fileName }
+    : { event: "lead_created", stage: stage.name };
+  await record(
+    ...created.map(({ id }, index) => ({
+      action: "lead.created",
+      entityType: "Lead" as const,
+      entityId: id,
+      changes: diff({}, { ...rows[index], tags: tagNames }),
+      timeline: { leadId: id, metadata },
+      event: { stageId: stage.id, source },
+    })),
+  );
+  return created;
+}
+
 export async function createLead(
   ctx: OrgContext,
   input: CreateLeadInput,
   source: StageEventSource = "USER",
 ): Promise<{ id: string }> {
-  const organizationId = ctx.organization.id;
   try {
-    return await ctx.transaction(async (tx, record) => {
-      const stage = await requireStage(tx, input.stageId);
-      const owner = await requireAssignableMember(tx, input.ownerId ?? ctx.actor.userId);
-      const tags = await resolveTags(tx, organizationId, input.tags ?? []);
-      const now = new Date();
-
-      const fields = {
-        firstName: input.firstName ?? null,
-        lastName: input.lastName ?? null,
-        company: input.company ?? null,
-        jobTitle: input.jobTitle ?? null,
-        ...emailFields(input.email ?? null),
-        ...phoneFields(input.phone ?? null),
-        linkedinUrl: input.linkedinUrl ?? null,
-        website: input.website ?? null,
-        source: input.source,
-        sourceDetail: input.source === "OTHER" ? (input.sourceDetail ?? null) : null,
-        notes: input.notes ?? null,
-        receivedAt: input.receivedAt ?? now,
-        stageId: stage.id,
-        ownerId: owner.userId,
-      };
-      const lead = await tx.lead.create({
-        data: {
-          ...fields,
-          organizationId,
-          position: await findPosition(tx, stage.id), // bovenaan
-          stageChangedAt: now,
-          createdById: ctx.actor.userId,
-        },
-        select: { id: true },
-      });
-      if (tags.length > 0) {
-        await tx.leadTag.createMany({ data: tags.map((tag) => ({ organizationId, leadId: lead.id, tagId: tag.id })) });
-      }
-      await tx.leadStageEvent.create({
-        data: { organizationId, leadId: lead.id, toStageId: stage.id, source, changedById: ctx.actor.userId },
-      });
-      await record({
-        action: "lead.created",
-        entityType: "Lead",
-        entityId: lead.id,
-        changes: diff({}, { ...fields, tags: tags.length > 0 ? tags.map((tag) => tag.name) : null }),
-        timeline: { leadId: lead.id, metadata: { event: "lead_created", stage: stage.name } },
-        event: { stageId: stage.id, source },
-      });
-      return lead;
-    });
+    const [lead] = await ctx.transaction((tx, record) => insertLeads(ctx, tx, record, [input], input, source));
+    return lead;
   } catch (error) {
     throw await explainConflict(ctx, error, input.email);
   }
 }
 
-/** Voor import en formulieren: bestaat het e-mailadres al, dan blijft de bestaande lead ongewijzigd. */
+/** Voor formulieren: bestaat het e-mailadres al, dan blijft de bestaande lead ongewijzigd. */
 export async function upsertLeadByEmail(
   ctx: OrgContext,
   input: CreateLeadInput,

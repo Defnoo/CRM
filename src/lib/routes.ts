@@ -1,4 +1,4 @@
-import type { OrgRole } from "@/server/auth/permissions";
+import { orgRoles, type OrgRole } from "@/server/auth/permissions";
 
 const SHARED_SECTIONS = new Set(["dashboard", "pipeline", "leads", "taken", "import"]);
 const SETTINGS_SECTION = "instellingen";
@@ -14,6 +14,9 @@ export function orgPath(slug: string, path = "dashboard"): string {
 export function switchTargetPath(pathname: string, targetSlug: string, roleInTarget: OrgRole): string {
   const [root, , section, ...rest] = pathname.split("/").filter(Boolean);
   if (root !== "o" || !section) return orgPath(targetSlug);
+  if (section === "import" && !orgRoles[roleInTarget].authorize({ import: ["create"] }).success) {
+    return orgPath(targetSlug);
+  }
   if (SHARED_SECTIONS.has(section)) return orgPath(targetSlug, section);
   if (section === SETTINGS_SECTION && roleInTarget === "owner") {
     // Alleen het tabblad, geen id's daarachter.

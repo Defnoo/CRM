@@ -35,6 +35,12 @@ const leadData = async (ctx: OrgContext) => ({
 });
 const newLead = async (ctx: OrgContext) =>
   ctx.db.lead.create({ data: { ...(await leadData(ctx)), organizationId: ctx.organization.id }, select: { id: true } });
+const importJobData = { fileName: "leads.csv", totalRows: 1, mapping: [], defaults: {} };
+const newImportJob = (ctx: OrgContext) =>
+  ctx.db.importJob.create({
+    data: { ...importJobData, organizationId: ctx.organization.id },
+    select: { id: true },
+  });
 const newTag = (ctx: OrgContext) =>
   ctx.db.tag.create({
     data: { name: randomUUID(), color: "#000000", organizationId: ctx.organization.id },
@@ -74,6 +80,7 @@ export const ISOLATION_REGISTRY: Record<BusinessModel, Entry> = {
       { stageId: (await anyStage(other)).id },
       { ownerId: other.actor.userId },
       { lostReasonId: (await anyLostReason(other)).id },
+      { importJobId: (await newImportJob(other)).id },
     ],
   },
   Tag: { create: async () => ({ name: randomUUID(), color: "#000000" }), update: { color: "#ffffff" }, rls: true },
@@ -110,6 +117,7 @@ export const ISOLATION_REGISTRY: Record<BusinessModel, Entry> = {
     rls: true,
     foreignLinks: async (other) => [{ leadId: (await newLead(other)).id }, { assigneeId: other.actor.userId }],
   },
+  ImportJob: { create: async () => importJobData, update: { fileName: "gewijzigd.csv" }, rls: true },
   AuditLog: {
     create: async () => ({ ...logData, action: "test", entityType: "Lead", entityId: "x" }),
     update: { action: "vervalst" },

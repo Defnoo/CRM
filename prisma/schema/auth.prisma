@@ -28,6 +28,7 @@ model User {
   createdTasks   Task[]           @relation("TaskCreatedBy")
   stageEvents    LeadStageEvent[]
   activities     Activity[]
+  importJobs     ImportJob[]
 
   @@map("user")
 }
@@ -115,6 +116,7 @@ model Organization {
   leadTags     LeadTag[]
   stageEvents  LeadStageEvent[]
   activities   Activity[]
+  importJobs   ImportJob[]
   auditLogs    AuditLog[]
   outboxEvents OutboxEvent[]
 

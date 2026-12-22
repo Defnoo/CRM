@@ -1,3 +1,5 @@
 * text=auto eol=lf
 *.ico binary
 *.png binary
+# Bewust Windows-1252 met CRLF, zoals Nederlandse Excel een CSV opslaat.
+docs/voorbeeld-import.csv -text

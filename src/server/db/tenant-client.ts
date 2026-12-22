@@ -38,8 +38,15 @@ export function createTenantDb(scope: TenantScope): TenantDb {
   }) as unknown as TenantDb;
 }
 
+/** `timeout` in milliseconden; standaard de 5 seconden van Prisma. */
+export type TransactionOptions = { timeout?: number };
+
 /** Eén transactie voor schrijfacties die samen moeten slagen, met dezelfde begrenzing. */
-export function runTenantTransaction<T>(scope: TenantScope, fn: (tx: TenantDb) => Promise<T>): Promise<T> {
+export function runTenantTransaction<T>(
+  scope: TenantScope,
+  fn: (tx: TenantDb) => Promise<T>,
+  options?: TransactionOptions,
+): Promise<T> {
   let tenantSet = false;
   const client = basePrisma().$extends({
     name: "tenant-transaction",
@@ -56,5 +63,5 @@ export function runTenantTransaction<T>(scope: TenantScope, fn: (tx: TenantDb) =
     await setTenant(tx as unknown as RawExecutor, scope);
     tenantSet = true;
     return fn(tx as unknown as TenantDb);
-  });
+  }, options);
 }

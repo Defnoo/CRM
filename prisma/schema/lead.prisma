@@ -65,7 +65,7 @@ model Lead {
   lostReasonText  String?
   lastActivityAt  DateTime?  @db.Timestamptz(3)
   customFields    Json       @default("{}")
-  importJobId     String? // FK komt met de tabel ImportJob (V5)
+  importJobId     String?
   createdById     String?
   createdAt       DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
@@ -76,6 +76,7 @@ model Lead {
   stage        PipelineStage @relation(fields: [organizationId, stageId], references: [organizationId, id], onDelete: NoAction)
   owner        Member        @relation(fields: [organizationId, ownerId], references: [organizationId, userId], onDelete: NoAction)
   lostReason   LostReason?   @relation(fields: [organizationId, lostReasonId], references: [organizationId, id], onDelete: NoAction)
+  importJob    ImportJob?    @relation(fields: [organizationId, importJobId], references: [organizationId, id], onDelete: NoAction)
   createdBy    User?         @relation("LeadCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   deletedBy    User?         @relation("LeadDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
 

@@ -52,7 +52,7 @@ formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx
 ```
 
 - `service.ts` kent geen Next.js: geen `cookies()`, `headers()` of `redirect()`. Alleen `ctx` + invoer. (Later roepen workers en een API dezelfde services aan.)
-- **Eén schrijfroute per domeinactie.** Een lead aanmaken gaat altijd via `createLead`/`upsertLeadByEmail`, een fasewissel altijd via `changeLeadStage`, of het nu uit de dialoog, het bord, de lijst of de import komt.
+- **Eén schrijfroute per domeinactie.** Een lead aanmaken gaat altijd via `insertLeads` (`createLead` voor één, de import per batch, `upsertLeadByEmail` voor formulieren), een fasewissel altijd via `changeLeadStage`, of het nu uit de dialoog, het bord, de lijst of de import komt.
 - Elke schrijfactie draait in `ctx.transaction(async (tx, record) => …)` en legt **in dezelfde transactie** via `record` een auditregel, waar nodig een tijdlijnregel (`Activity` type `SYSTEM`) en een `OutboxEvent` vast.
 - Elke nieuwe lead krijgt een eerste `LeadStageEvent` (`fromStageId = NULL`) met de juiste `source` (`USER`, `BULK`, `IMPORT`, `FORM`, `SYSTEM`, `API`).
 - Bestanden in `src/server/` beginnen met `import "server-only"`. `src/lib/` en `permissions.ts` zijn client-veilig.
@@ -66,11 +66,12 @@ formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx
 - Geld in centen (`valueCents`), EUR, getoond als `€ 12.500`. Datums als `21 dec 2026`.
 - Koppelingen tussen bedrijfstabellen zijn samengesteld: `(organizationId, xId)`.
 - **Elke nieuwe bedrijfstabel krijgt RLS in dezelfde migratie** (`ENABLE`, `FORCE`, policy `tenant_isolation`), en komt in `TENANT_MODELS` en in de isolatietest-registry. Datamigraties zetten eerst `app.current_org_id` (zie `ARCHITECTURE.md` §2.2).
-- `Lead.position` (volgorde op het bord) komt altijd uit `findPosition`/`positionBetween` in `src/server/pipeline/ordering.ts`, nooit rechtstreeks uit `generateKeyBetween`.
+- `Lead.position` (volgorde op het bord) komt altijd uit `findPosition`/`findPositions`/`positionBetween` in `src/server/pipeline/ordering.ts`, nooit rechtstreeks uit `generateKeyBetween`.
 - Samengestelde indexen beginnen met `organizationId`.
 - Soft delete alleen op `Lead`. De tenantclient verbergt verwijderde leads vanzelf; noem `deletedAt` expliciet in het filter als je ze nodig hebt. `Pipeline`, `PipelineStage`, `LostReason` (en later `LeadForm`) worden gearchiveerd, nooit hard verwijderd.
 - `LeadStageEvent`, `AuditLog`, `OutboxEvent` zijn append-only. Een nieuwe append-only-tabel: `REVOKE UPDATE, DELETE` in de migratie én toevoegen aan `APPEND_ONLY_TABLES` in `scripts/db-setup-roles.ts`.
 - Tekst van contactmomenten nooit in audit of outbox; outbox bevat alleen id's en codes.
+- Wat een importrij nieuw, dubbel of fout maakt staat alleen in `src/lib/import/rows.ts`; browser en server gebruiken dezelfde functie.
 - Verwijderacties: `NO ACTION` (niet `RESTRICT`), en geen `SET NULL` op samengestelde FK's.
 
 ## Auth in versie 1 (geen e-mail)
