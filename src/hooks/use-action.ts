@@ -1,13 +1,19 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { toast } from "sonner";
 import type { ActionResult, FieldErrors } from "@/lib/action-result";
 
 const NETWORK_ERROR = "Geen verbinding met de server. Probeer het opnieuw.";
 
-/** Voert een Server Action uit en houdt de status en Nederlandse foutmeldingen bij. */
-export function useAction() {
-  const [isPending, startTransition] = useTransition();
+/**
+ * Voert een Server Action uit en houdt de status en Nederlandse foutmeldingen bij.
+ * `toastErrors`: voor knoppen en keuzelijsten zonder eigen plek voor een foutmelding.
+ */
+export function useAction({ toastErrors = false } = {}) {
+  // Bewust geen useTransition: die blijft "bezig" tot ook de pagina erachter ververst is. Wie snel
+  // doortypt, drukt dan op opslaan terwijl het formulier al leeg is, en dat zou stil genegeerd worden.
+  const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string>();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
@@ -16,22 +22,29 @@ export function useAction() {
     setFieldErrors({});
   }
 
-  function run<T>(action: () => Promise<ActionResult<T>>, onSuccess: (data: T) => void) {
+  async function run<T>(
+    action: () => Promise<ActionResult<T>>,
+    onSuccess?: (data: T) => void,
+    onFieldErrors?: (fieldErrors: FieldErrors) => void,
+  ) {
     reset();
-    startTransition(async () => {
-      let result: ActionResult<T>;
-      try {
-        result = await action();
-      } catch {
-        result = { ok: false, error: NETWORK_ERROR };
-      }
-      if (result.ok) {
-        onSuccess(result.data);
-      } else {
-        setFieldErrors(result.fieldErrors ?? {});
-        setError(result.error);
-      }
-    });
+    setIsPending(true);
+
+    let result: ActionResult<T>;
+    try {
+      result = await action();
+    } catch {
+      result = { ok: false, error: NETWORK_ERROR };
+    }
+    setIsPending(false);
+    if (result.ok) {
+      onSuccess?.(result.data);
+      return;
+    }
+    setFieldErrors(result.fieldErrors ?? {});
+    if (result.fieldErrors) onFieldErrors?.(result.fieldErrors);
+    setError(result.error);
+    if (toastErrors) toast.error(Object.values(result.fieldErrors ?? {})[0] ?? result.error);
   }
 
   return { run, reset, isPending, error, fieldErrors };

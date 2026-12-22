@@ -1,17 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_ADMIN } from "./credentials";
+import { signIn, statusOf, withIp } from "./helpers";
 
 /** Het "klaar als" van fase V1 (ARCHITECTURE.md §5.2), van begin tot eind in de browser. */
-
-// Elke browser een eigen IP-adres, anders telt de rate limiting alle logins bij elkaar op.
-const withIp = (ip: string) => ({ extraHTTPHeaders: { "X-Real-IP": ip } });
-
-async function signIn(page: Page, email: string, password: string) {
-  await page.goto("/login");
-  await page.getByLabel("E-mailadres").fill(email);
-  await page.getByLabel("Wachtwoord").fill(password);
-  await page.getByRole("button", { name: "Inloggen" }).click();
-}
 
 async function chooseNewPassword(page: Page, current: string, next: string) {
   await expect(page).toHaveURL(/\/wachtwoord-wijzigen$/);
@@ -20,8 +11,6 @@ async function chooseNewPassword(page: Page, current: string, next: string) {
   await page.getByLabel("Herhaal nieuw wachtwoord").fill(next);
   await page.getByRole("button", { name: "Wachtwoord opslaan" }).click();
 }
-
-const statusOf = async (page: Page, path: string) => (await page.goto(path))?.status();
 
 test("beheerder richt twee klanten in; een klantmedewerker ziet alleen de eigen organisatie", async ({ browser }) => {
   test.setTimeout(120_000);

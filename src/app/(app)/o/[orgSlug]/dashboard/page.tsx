@@ -16,7 +16,7 @@ export default async function DashboardPage({ params }: PageProps<"/o/[orgSlug]/
         <CardHeader>
           <CardTitle>{ctx.organization.name}</CardTitle>
           <CardDescription>
-            Leads, taken en cijfers komen in de volgende fases. Deze fases staan al klaar voor je pipeline:
+            Voeg leads toe met de knop “+ Lead” of de toets N. Taken en cijfers volgen. De fases van je pipeline:
           </CardDescription>
         </CardHeader>
         <CardContent>

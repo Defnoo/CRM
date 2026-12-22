@@ -48,12 +48,12 @@ Multi-tenant lead-CRM voor een leadgeneratie-consultant die voor meerdere klantb
 
 ```text
 pagina (Server Component) → server/<domein>/queries.ts
-formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx.db + ctx.record
+formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx.transaction(tx, record)
 ```
 
 - `service.ts` kent geen Next.js: geen `cookies()`, `headers()` of `redirect()`. Alleen `ctx` + invoer. (Later roepen workers en een API dezelfde services aan.)
 - **Eén schrijfroute per domeinactie.** Een lead aanmaken gaat altijd via `createLead`/`upsertLeadByEmail`, een fasewissel altijd via `changeLeadStage`, of het nu uit de dialoog, het bord, de lijst of de import komt.
-- Elke schrijfactie legt **in dezelfde transactie** via `ctx.record` een auditregel, waar nodig een tijdlijnregel (`Activity` type `SYSTEM`) en een `OutboxEvent` vast.
+- Elke schrijfactie draait in `ctx.transaction(async (tx, record) => …)` en legt **in dezelfde transactie** via `record` een auditregel, waar nodig een tijdlijnregel (`Activity` type `SYSTEM`) en een `OutboxEvent` vast.
 - Elke nieuwe lead krijgt een eerste `LeadStageEvent` (`fromStageId = NULL`) met de juiste `source` (`USER`, `BULK`, `IMPORT`, `FORM`, `SYSTEM`, `API`).
 - Bestanden in `src/server/` beginnen met `import "server-only"`. `src/lib/` en `permissions.ts` zijn client-veilig.
 
@@ -66,8 +66,9 @@ formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx
 - Koppelingen tussen bedrijfstabellen zijn samengesteld: `(organizationId, xId)`.
 - **Elke nieuwe bedrijfstabel krijgt RLS in dezelfde migratie** (`ENABLE`, `FORCE`, policy `tenant_isolation`), en komt in `TENANT_MODELS` en in de isolatietest-registry. Datamigraties zetten eerst `app.current_org_id` (zie `ARCHITECTURE.md` §2.2).
 - Samengestelde indexen beginnen met `organizationId`.
-- Soft delete alleen op `Lead`. `Pipeline`, `PipelineStage`, `LostReason` (en later `LeadForm`) worden gearchiveerd, nooit hard verwijderd.
-- `LeadStageEvent`, `AuditLog`, `OutboxEvent` zijn append-only.
+- Soft delete alleen op `Lead`. De tenantclient verbergt verwijderde leads vanzelf; noem `deletedAt` expliciet in het filter als je ze nodig hebt. `Pipeline`, `PipelineStage`, `LostReason` (en later `LeadForm`) worden gearchiveerd, nooit hard verwijderd.
+- `LeadStageEvent`, `AuditLog`, `OutboxEvent` zijn append-only. Een nieuwe append-only-tabel: `REVOKE UPDATE, DELETE` in de migratie én toevoegen aan `APPEND_ONLY_TABLES` in `scripts/db-setup-roles.ts`.
+- Tekst van contactmomenten nooit in audit of outbox; outbox bevat alleen id's en codes.
 - Verwijderacties: `NO ACTION` (niet `RESTRICT`), en geen `SET NULL` op samengestelde FK's.
 
 ## Auth in versie 1 (geen e-mail)
@@ -122,6 +123,7 @@ Hosting: Railway Hobby, één omgeving `production`, **regio EU West (Amsterdam)
 | `npm run db:migrate` | Nieuwe migratie maken en toepassen (lokaal, als `crm_owner`) |
 | `npm run db:deploy` | Migraties toepassen (CI) |
 | `npm run db:seed` | Eerste beheerder aanmaken uit `SEED_ADMIN_*` (alleen als er nog geen is) |
+| `npm run db:seed:dev` | Demo-gegevens: 3 organisaties, 3 accounts, 300 leads (alleen localhost; accounts in `prisma/seed/demo-accounts.ts`) |
 | `npm run db:release` | Migraties + seed (pre-deploy op Railway) |
 | `npm run dev` | Ontwikkelserver |
 | `npm run lint` · `npm run typecheck` · `npm run format:check` | Controles (lint bewaakt de tenantregels) |

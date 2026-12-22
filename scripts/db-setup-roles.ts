@@ -15,6 +15,8 @@ import { Client } from "pg";
 const OWNER = "crm_owner";
 const APP = "crm_app";
 const BACKUP = "crm_backup";
+/** Tabellen waar de app alleen mag lezen en toevoegen (ARCHITECTURE.md §1.1). */
+const APPEND_ONLY_TABLES = ["LeadStageEvent", "AuditLog", "OutboxEvent"];
 
 function required(name: string): string {
   const value = process.env[name];
@@ -70,6 +72,14 @@ async function main() {
     ];
     for (const sql of statements) {
       await client.query(sql);
+    }
+    // De GRANT ON ALL TABLES hierboven geeft bij een herhaling te veel terug op deze tabellen.
+    const { rows: appendOnly } = await client.query<{ table: string }>(
+      "SELECT tablename AS table FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY($1)",
+      [APPEND_ONLY_TABLES],
+    );
+    for (const { table } of appendOnly) {
+      await client.query(`REVOKE UPDATE, DELETE ON ${client.escapeIdentifier(table)} FROM ${APP}`);
     }
     console.log("Rechten ingesteld. De app moet verbinden als crm_app, migraties als crm_owner.");
   } finally {

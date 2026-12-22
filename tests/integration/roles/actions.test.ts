@@ -5,20 +5,25 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionResult } from "@/lib/action-result";
 import type { OrgRole } from "@/server/auth/permissions";
 import type { SessionUser } from "@/server/auth/session";
+import type { OrgContext } from "@/server/context/org-context";
 import { basePrisma } from "@/server/db/client";
+import { createLead, softDeleteLead } from "@/server/leads/service";
 import { addToOrganization, createOrganization, createUser } from "../../helpers/factories";
 
 const session = vi.hoisted(() => ({ user: null as SessionUser | null }));
 vi.mock("@/server/auth/session", () => ({ getSessionUser: async () => session.user }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
+const activityActions = await import("@/server/activities/actions");
+const leadActions = await import("@/server/leads/actions");
 const memberActions = await import("@/server/members/actions");
 const organizationActions = await import("@/server/organizations/actions");
 
+type Target = { memberId: string; userId: string; leadId: string; deletedLeadId: string; activityId: string };
 type OrgCase = {
-  run: (slug: string, target: { memberId: string }) => Promise<ActionResult<unknown>>;
-  /** Wie mag dit? "admin" = alleen een eigenaar die ook platform-admin is. */
-  allowed: "owner" | "admin";
+  run: (slug: string, target: Target) => Promise<ActionResult<unknown>>;
+  /** Wie mag dit? "editor" = ook de eigenaar; "admin" = alleen een eigenaar die ook platform-admin is. */
+  allowed: "editor" | "owner" | "admin";
 };
 
 const FORBIDDEN = "Je hebt geen rechten voor deze actie.";
@@ -46,13 +51,53 @@ const ORG_ACTIONS: Record<string, OrgCase> = {
     run: (slug, { memberId }) => memberActions.removeMemberAction(slug, { memberId }),
     allowed: "admin",
   },
+  createLeadAction: {
+    run: (slug) => leadActions.createLeadAction(slug, { firstName: "Nieuw", source: "LINKEDIN" }),
+    allowed: "editor",
+  },
+  checkLeadEmailAction: {
+    run: (slug) => leadActions.checkLeadEmailAction(slug, { email: newEmail() }),
+    allowed: "editor",
+  },
+  updateLeadAction: {
+    run: (slug, { leadId }) => leadActions.updateLeadAction(slug, { leadId, company: "Gewijzigd BV" }),
+    allowed: "editor",
+  },
+  changeLeadStageAction: {
+    run: (slug, { leadId }) => leadActions.changeLeadStageAction(slug, { leadId, stageId: nextStageId }),
+    allowed: "editor",
+  },
+  deleteLeadAction: { run: (slug, { leadId }) => leadActions.deleteLeadAction(slug, { leadId }), allowed: "owner" },
+  restoreLeadAction: {
+    run: (slug, { deletedLeadId }) => leadActions.restoreLeadAction(slug, { leadId: deletedLeadId }),
+    allowed: "owner",
+  },
+  createActivityAction: {
+    run: (slug, { leadId }) => activityActions.createActivityAction(slug, { leadId, type: "CALL", body: "Gebeld" }),
+    allowed: "editor",
+  },
+  updateActivityAction: {
+    run: (slug, { activityId }) =>
+      activityActions.updateActivityAction(slug, {
+        activityId,
+        body: "Aangepast",
+        occurredAt: new Date().toISOString(),
+      }),
+    allowed: "editor",
+  },
+  deleteActivityAction: {
+    run: (slug, { activityId }) => activityActions.deleteActivityAction(slug, { activityId }),
+    allowed: "editor",
+  },
 };
 const USER_ACTIONS = ["createOrganizationAction", "changePasswordAction", "signOutAction"];
 
 let slug: string;
 let organizationId: string;
 let admin: SessionUser;
-let target: { memberId: string; userId: string };
+let target: Target;
+let ownerCtx: OrgContext;
+let nextStageId: string;
 const users = {} as Record<OrgRole | "outsider", SessionUser>;
 
 beforeAll(async () => {
@@ -60,6 +105,8 @@ beforeAll(async () => {
   admin = owner;
   slug = ctx.organization.slug;
   organizationId = ctx.organization.id;
+  ownerCtx = ctx;
+  nextStageId = (await ctx.db.pipelineStage.findFirstOrThrow({ where: { name: "Benaderd" } })).id;
   for (const role of ["owner", "editor", "viewer"] as const) {
     users[role] = await createUser();
     await addToOrganization(organizationId, users[role].id, role);
@@ -74,7 +121,20 @@ beforeEach(async () => {
     data: { userId: user.id, accountId: user.id, providerId: "credential", password: "oud" },
   });
   const member = await addToOrganization(organizationId, user.id, "editor");
-  target = { memberId: member.id, userId: user.id };
+  const lead = await createLead(ownerCtx, { firstName: "Doel", source: "OTHER" });
+  const deleted = await createLead(ownerCtx, { firstName: "Verwijderd", source: "OTHER" });
+  await softDeleteLead(ownerCtx, { leadId: deleted.id });
+  // Van de editor zelf, zodat de 24-uursregel hier geen rol speelt (zie leads.test.ts).
+  const activity = await ownerCtx.db.activity.create({
+    data: { organizationId, leadId: lead.id, type: "NOTE", body: "Notitie", createdById: users.editor.id },
+  });
+  target = {
+    memberId: member.id,
+    userId: user.id,
+    leadId: lead.id,
+    deletedLeadId: deleted.id,
+    activityId: activity.id,
+  };
 });
 
 it("elke Server Action staat in deze test", async () => {
@@ -89,7 +149,8 @@ it("elke Server Action staat in deze test", async () => {
 });
 
 describe.each(Object.entries(ORG_ACTIONS))("%s", (_name, { run, allowed }) => {
-  it.each(["editor", "viewer"] as const)("weigert %s", async (role) => {
+  const refused = allowed === "editor" ? (["viewer"] as const) : (["editor", "viewer"] as const);
+  it.each(refused)("weigert %s", async (role) => {
     session.user = users[role];
     expect(await run(slug, target)).toEqual({ ok: false, error: FORBIDDEN });
     // Ook een platform-admin krijgt binnen een organisatie niet meer dan zijn rol.
@@ -97,10 +158,15 @@ describe.each(Object.entries(ORG_ACTIONS))("%s", (_name, { run, allowed }) => {
     expect(await run(slug, target)).toEqual({ ok: false, error: FORBIDDEN });
   });
 
-  it(`eigenaar zonder platform-admin: ${allowed === "owner" ? "mag" : "geweigerd"}`, async () => {
+  it.runIf(allowed === "editor")("mag voor een editor", async () => {
+    session.user = users.editor;
+    expect(await run(slug, target)).toMatchObject({ ok: true });
+  });
+
+  it(`eigenaar zonder platform-admin: ${allowed === "admin" ? "geweigerd" : "mag"}`, async () => {
     session.user = users.owner;
     const result = await run(slug, target);
-    if (allowed === "owner") expect(result).toMatchObject({ ok: true });
+    if (allowed !== "admin") expect(result).toMatchObject({ ok: true });
     else expect(result).toEqual({ ok: false, error: FORBIDDEN });
   });
 
@@ -148,12 +214,37 @@ describe("leden van een andere organisatie", () => {
   );
 });
 
+describe("leads van een andere organisatie", () => {
+  const LEAD_ACTIONS = [
+    "updateLeadAction",
+    "changeLeadStageAction",
+    "deleteLeadAction",
+    "restoreLeadAction",
+    "createActivityAction",
+    "updateActivityAction",
+    "deleteActivityAction",
+  ];
+  it.each(LEAD_ACTIONS)("%s raakt ze niet", async (name) => {
+    const other = await createOrganization();
+    session.user = other.owner;
+    const snapshot = () =>
+      ownerCtx.db.lead.findMany({
+        where: { id: { in: [target.leadId, target.deletedLeadId] }, deletedAt: undefined },
+        include: { activities: { orderBy: { id: "asc" } } },
+        orderBy: { id: "asc" },
+      });
+    const before = await snapshot();
+    expect(await ORG_ACTIONS[name].run(other.ctx.organization.slug, target)).toMatchObject({ ok: false });
+    expect(await snapshot()).toEqual(before);
+  });
+});
+
 describe("bescherming van eigenaren en beheerders", () => {
   it("een eigenaar is niet te wijzigen, resetten of verwijderen", async () => {
     session.user = admin;
     const owner = await basePrisma().member.findFirstOrThrow({ where: { organizationId, userId: users.owner.id } });
     for (const name of ["updateMemberRoleAction", "resetMemberPasswordAction", "removeMemberAction"]) {
-      expect(await ORG_ACTIONS[name].run(slug, { memberId: owner.id })).toMatchObject({
+      expect(await ORG_ACTIONS[name].run(slug, { ...target, memberId: owner.id })).toMatchObject({
         ok: false,
         error: expect.stringContaining("eigenaar"),
       });

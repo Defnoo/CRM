@@ -62,14 +62,24 @@ describe("volledigheid", () => {
   });
 });
 
+const keyOf = (model: BusinessModel, row: Row) => ISOLATION_REGISTRY[model].key?.(row) ?? { id: row.id };
+const NOTHING = { count: 0 };
+
 describe.each(models)("%s: context A tegenover een record van B", (model) => {
+  const { update: data, appendOnly, create, foreignLinks } = ISOLATION_REGISTRY[model];
   const own = () => delegate(a.db, model);
+  const where = () => keyOf(model, recordOfB[model]);
+  /** Zelfde record als gewoon filter, voor de *Many-operaties. */
+  const filter = () => Object.values(where()).find((value) => typeof value === "object") ?? where();
+
+  beforeAll(async () => {
+    await own().create({ data: { ...(await create(a)), organizationId: a.organization.id } });
+  });
 
   it("lezen levert niets op", async () => {
-    const { id } = recordOfB[model];
-    expect(await own().findUnique({ where: { id } })).toBeNull();
-    expect(await own().findFirst({ where: { id } })).toBeNull();
-    expect(await own().count({ where: { id } })).toBe(0);
+    expect(await own().findUnique({ where: where() })).toBeNull();
+    expect(await own().findFirst({ where: filter() })).toBeNull();
+    expect(await own().count({ where: filter() })).toBe(0);
     const rows = await own().findMany();
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((row) => row.organizationId === a.organization.id)).toBe(true);
@@ -77,38 +87,45 @@ describe.each(models)("%s: context A tegenover een record van B", (model) => {
   });
 
   it("wijzigen en verwijderen lukt niet", async () => {
-    const { id } = recordOfB[model];
-    const data = ISOLATION_REGISTRY[model].update;
-    await expect(own().update({ where: { id }, data })).rejects.toThrow();
-    expect(await own().updateMany({ where: { id }, data })).toEqual({ count: 0 });
-    await expect(own().delete({ where: { id } })).rejects.toThrow();
-    expect(await own().deleteMany({ where: { id } })).toEqual({ count: 0 });
-    expect(await delegate(b.db, model).findUnique({ where: { id } })).toEqual(recordOfB[model]);
+    await expect(own().update({ where: where(), data })).rejects.toThrow();
+    await expect(own().delete({ where: where() })).rejects.toThrow();
+    if (!appendOnly) {
+      expect(await own().updateMany({ where: filter(), data })).toEqual(NOTHING);
+      expect(await own().deleteMany({ where: filter() })).toEqual(NOTHING);
+    }
+    expect(await delegate(b.db, model).findUnique({ where: where() })).toEqual(recordOfB[model]);
+  });
+
+  it.runIf(appendOnly)("is append-only, ook voor de eigen organisatie", async () => {
+    const mine = (await own().findFirst({}))!;
+    await expect(own().update({ where: { id: mine.id }, data })).rejects.toThrow();
+    await expect(own().updateMany({ data })).rejects.toThrow();
+    await expect(own().deleteMany({})).rejects.toThrow();
+    expect(await own().findUnique({ where: { id: mine.id } })).toEqual(mine);
   });
 
   it("aanmaken in of verplaatsen naar B wordt geweigerd", async () => {
-    const data = { ...(await ISOLATION_REGISTRY[model].create(b)), organizationId: b.organization.id };
-    await expect(own().create({ data })).rejects.toThrow();
-    await expect(own().createMany({ data: [data] })).rejects.toThrow();
-    const mine = await own().findFirst({});
-    const move = { where: { id: mine!.id }, data: { organizationId: b.organization.id } };
+    const forB = { ...(await create(b)), organizationId: b.organization.id };
+    await expect(own().create({ data: forB })).rejects.toThrow();
+    await expect(own().createMany({ data: [forB] })).rejects.toThrow();
+    const mine = (await own().findFirst({}))!;
+    const move = { where: keyOf(model, mine), data: { organizationId: b.organization.id } };
     await expect(own().update(move)).rejects.toThrow();
   });
 
   it("koppelen aan een record van B wordt geweigerd", async () => {
-    for (const link of (await ISOLATION_REGISTRY[model].foreignLinks?.(b)) ?? []) {
-      const data = { ...(await ISOLATION_REGISTRY[model].create(a)), ...link, organizationId: a.organization.id };
-      await expect(own().create({ data })).rejects.toThrow();
-      const mine = await own().findFirst({});
-      await expect(own().update({ where: { id: mine!.id }, data: link })).rejects.toThrow();
+    for (const link of (await foreignLinks?.(b)) ?? []) {
+      const linked = { ...(await create(a)), ...link, organizationId: a.organization.id };
+      await expect(own().create({ data: linked }), Object.keys(link)[0]).rejects.toThrow();
+      const mine = (await own().findFirst({}))!;
+      await expect(own().update({ where: keyOf(model, mine), data: link }), Object.keys(link)[0]).rejects.toThrow();
     }
   });
 
   it("binnen een transactie gelden dezelfde grenzen", async () => {
-    const { id } = recordOfB[model];
     await a.transaction(async (tx) => {
-      expect(await delegate(tx, model).findUnique({ where: { id } })).toBeNull();
-      expect(await delegate(tx, model).deleteMany({ where: { id } })).toEqual({ count: 0 });
+      expect(await delegate(tx, model).findUnique({ where: where() })).toBeNull();
+      if (!appendOnly) expect(await delegate(tx, model).deleteMany({ where: filter() })).toEqual(NOTHING);
     });
   });
 });
@@ -120,20 +137,21 @@ describe.each(rlsModels)("%s: RLS zonder hulp van de applicatie", (model) => {
   });
 
   it("met organisatie A is B onzichtbaar, onwijzigbaar en niet aan te maken", async () => {
-    const { id } = recordOfB[model];
-    const data = { ...(await ISOLATION_REGISTRY[model].create(b)), organizationId: b.organization.id };
+    const { update, appendOnly, create } = ISOLATION_REGISTRY[model];
+    const where = { organizationId: b.organization.id };
+    const data = { ...(await create(b)), organizationId: b.organization.id };
     const asA = <T>(fn: (client: Delegate) => Promise<T>) =>
       basePrisma().$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT set_config('app.current_org_id', ${a.organization.id}, true)`;
+        await tx.$executeRaw`SELECT set_config('app.current_org_id', ${a.organization.id}, true), set_config('app.current_role', 'owner', true)`;
         return fn(delegate(tx, model));
       });
     const rows = await asA((client) => client.findMany());
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((row) => row.organizationId === a.organization.id)).toBe(true);
-    expect(await asA((client) => client.updateMany({ where: { id }, data: ISOLATION_REGISTRY[model].update }))).toEqual(
-      { count: 0 },
-    );
-    expect(await asA((client) => client.deleteMany({ where: { id } }))).toEqual({ count: 0 });
+    if (!appendOnly) {
+      expect(await asA((client) => client.updateMany({ where, data: update }))).toEqual(NOTHING);
+      expect(await asA((client) => client.deleteMany({ where }))).toEqual(NOTHING);
+    }
     await expect(asA((client) => client.create({ data }))).rejects.toThrow(/row-level security/);
   });
 });

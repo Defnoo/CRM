@@ -5,6 +5,7 @@ import { can, isOrgRole, type OrgRole, type Permission } from "@/server/auth/per
 import { requireUser, type SessionUser } from "@/server/auth/session";
 import { basePrisma } from "@/server/db/client";
 import { createTenantDb, runTenantTransaction, type TenantDb } from "@/server/db/tenant-client";
+import { createRecorder, type RecordFn } from "@/server/recorder";
 
 export type OrgContext = {
   organization: { id: string; slug: string; name: string; timezone: string; archivedAt: Date | null };
@@ -12,8 +13,8 @@ export type OrgContext = {
   can: (...permission: Permission) => boolean;
   /** Tenant-gebonden databaseclient: elke query is al beperkt tot deze organisatie. */
   db: TenantDb;
-  /** Eén transactie voor schrijfacties die samen moeten slagen. */
-  transaction: <T>(fn: (tx: TenantDb) => Promise<T>) => Promise<T>;
+  /** Eén transactie voor een schrijfactie, met `record` voor audit, tijdlijn en outbox in dezelfde transactie. */
+  transaction: <T>(fn: (tx: TenantDb, record: RecordFn) => Promise<T>) => Promise<T>;
 };
 
 /**
@@ -36,12 +37,19 @@ export async function loadOrgContext(
 
   const { organization, role } = member;
   const scope = { organizationId: organization.id, role };
+  const actor = {
+    type: "USER",
+    userId: user.id,
+    name: user.name,
+    role,
+    isPlatformAdmin: user.isPlatformAdmin,
+  } as const;
   return {
     organization,
-    actor: { type: "USER", userId: user.id, name: user.name, role, isPlatformAdmin: user.isPlatformAdmin },
+    actor,
     can: (...permission) => can({ role, isPlatformAdmin: user.isPlatformAdmin }, ...permission),
     db: createTenantDb(scope),
-    transaction: (fn) => runTenantTransaction(scope, fn),
+    transaction: (fn) => runTenantTransaction(scope, (tx) => fn(tx, createRecorder(tx, organization.id, actor))),
   };
 }
 

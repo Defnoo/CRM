@@ -20,6 +20,9 @@ const eslintConfig = defineConfig([
     "test-results/**",
   ]),
 
+  // `const { weg, ...rest } = x` is de gewone manier om een veld weg te laten.
+  { rules: { "@typescript-eslint/no-unused-vars": ["warn", { ignoreRestSiblings: true }] } },
+
   // 1. De kale Prisma-client alleen in context/, auth/, system/ (en db/ zelf).
   {
     files: ["src/**/*.{ts,tsx}"],

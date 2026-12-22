@@ -26,6 +26,15 @@ export async function addToOrganization(organizationId: string, userId: string, 
   return basePrisma().member.create({ data: { organizationId, userId, role } });
 }
 
+/** Een nieuw lid met zijn eigen context binnen een bestaande organisatie. */
+export async function createMemberContext(ctx: OrgContext, role: OrgRole): Promise<OrgContext> {
+  const user = await createUser();
+  await addToOrganization(ctx.organization.id, user.id, role);
+  const memberContext = await loadOrgContext(user, ctx.organization.slug);
+  if (!memberContext) throw new Error("Context ontbreekt");
+  return memberContext;
+}
+
 /** Organisatie met een platform-admin als eigenaar, plus diens context. */
 export async function createOrganization(): Promise<{ owner: SessionUser; ctx: OrgContext }> {
   const owner = await createUser({ role: "admin" });

@@ -1,0 +1,35 @@
+import type { Metadata } from "next";
+import { LeadFilters } from "@/components/leads/lead-filters";
+import { LeadTable } from "@/components/leads/lead-table";
+import { NewLeadButton } from "@/components/leads/quick-lead";
+import { Page } from "@/components/shell/page";
+import { loadLeadFilters } from "@/lib/lead-filters";
+import { requireOrgPage } from "@/server/context/org-context";
+import { listLeads } from "@/server/leads/queries";
+
+export const metadata: Metadata = { title: "Leads" };
+
+export default async function LeadsPage({ params, searchParams }: PageProps<"/o/[orgSlug]/leads">) {
+  const ctx = await requireOrgPage((await params).orgSlug, ["lead", "read"]);
+  const filters = await loadLeadFilters(searchParams);
+  const result = await listLeads(ctx, filters);
+  const isFiltered =
+    !!filters.zoek || filters.fase.length + filters.bron.length + filters.eigenaar.length + filters.tag.length > 0;
+
+  return (
+    <Page title="Leads">
+      {(isFiltered || result.total > 0) && <LeadFilters />}
+      {result.total > 0 ? (
+        <LeadTable orgSlug={ctx.organization.slug} timezone={ctx.organization.timezone} filters={filters} {...result} />
+      ) : (
+        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-16 text-center">
+          <p className="font-medium">{isFiltered ? "Geen leads gevonden" : "Nog geen leads"}</p>
+          <p className="text-sm text-muted-foreground">
+            {isFiltered ? "Pas de filters aan of wis ze." : "Hier komen alle leads van deze klant."}
+          </p>
+          {!isFiltered && <NewLeadButton />}
+        </div>
+      )}
+    </Page>
+  );
+}

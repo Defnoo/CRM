@@ -1,0 +1,120 @@
+"use client";
+
+import { useTransition } from "react";
+import { ChevronDownIcon, SearchIcon, XIcon } from "lucide-react";
+import { debounce, useQueryStates } from "nuqs";
+import { useOrg } from "@/components/org/org-provider";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { leadFilterParsers } from "@/lib/lead-filters";
+import { LEAD_SOURCES, SOURCE_LABELS, type LeadSource } from "@/lib/leads";
+
+function MultiFilter({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: string; label: string; color?: string }[];
+  value: string[];
+  onChange: (value: string[]) => void;
+}) {
+  if (options.length === 0) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline">
+          {label}
+          {value.length > 0 && <Badge variant="secondary">{value.length}</Badge>}
+          <ChevronDownIcon className="opacity-50" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-80 min-w-48">
+        {options.map((option) => (
+          <DropdownMenuCheckboxItem
+            key={option.value}
+            checked={value.includes(option.value)}
+            onSelect={(event) => event.preventDefault()} // open houden om er meer te kiezen
+            onCheckedChange={(checked) =>
+              onChange(checked ? [...value, option.value] : value.filter((other) => other !== option.value))
+            }
+          >
+            {option.color && (
+              <span aria-hidden className="size-2 rounded-full" style={{ backgroundColor: option.color }} />
+            )}
+            {option.label}
+          </DropdownMenuCheckboxItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function LeadFilters() {
+  const { options } = useOrg();
+  const [isPending, startTransition] = useTransition();
+  const [filters, setFilters] = useQueryStates(leadFilterParsers, { shallow: false, startTransition });
+  const isFiltered =
+    !!filters.zoek || [filters.fase, filters.bron, filters.eigenaar, filters.tag].some((value) => value.length > 0);
+  // Een ander filter begint weer op de eerste pagina.
+  const change = (patch: Parameters<typeof setFilters>[0] & object) => setFilters({ ...patch, pagina: null });
+
+  return (
+    <div className="flex flex-wrap items-center gap-2" aria-busy={isPending}>
+      <div className="relative w-full sm:w-64">
+        <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          type="search"
+          className="pl-8"
+          placeholder="Zoek op naam, bedrijf of e-mail"
+          aria-label="Zoek leads"
+          value={filters.zoek}
+          onChange={(event) =>
+            setFilters({ zoek: event.target.value || null, pagina: null }, { limitUrlUpdates: debounce(250) })
+          }
+        />
+      </div>
+      <MultiFilter
+        label="Fase"
+        options={options.stages.map((stage) => ({ value: stage.id, label: stage.name, color: stage.color }))}
+        value={filters.fase}
+        onChange={(fase) => change({ fase })}
+      />
+      <MultiFilter
+        label="Bron"
+        options={LEAD_SOURCES.map((value) => ({ value, label: SOURCE_LABELS[value] }))}
+        value={filters.bron}
+        onChange={(bron) => change({ bron: bron as LeadSource[] })}
+      />
+      <MultiFilter
+        label="Eigenaar"
+        options={options.owners.map((owner) => ({ value: owner.id, label: owner.name }))}
+        value={filters.eigenaar}
+        onChange={(eigenaar) => change({ eigenaar })}
+      />
+      <MultiFilter
+        label="Tag"
+        options={options.tags.map((tag) => ({ value: tag.id, label: tag.name, color: tag.color }))}
+        value={filters.tag}
+        onChange={(tag) => change({ tag })}
+      />
+      {isFiltered && (
+        <Button
+          variant="ghost"
+          onClick={() => change({ zoek: null, fase: null, bron: null, eigenaar: null, tag: null })}
+        >
+          <XIcon />
+          Filters wissen
+        </Button>
+      )}
+    </div>
+  );
+}

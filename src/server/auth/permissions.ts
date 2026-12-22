@@ -55,6 +55,23 @@ export function isOrgRole(value: string): value is OrgRole {
   return (ORG_ROLES as readonly string[]).includes(value);
 }
 
+const EDIT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** 24-uursregel (PRD F6): eigen contactmomenten 24 uur lang, een eigenaar altijd, systeemregels nooit. */
+export function canEditActivity(
+  subject: PermissionSubject & { userId: string },
+  activity: { type: string; createdById: string | null; createdAt: Date },
+  now: Date,
+): boolean {
+  if (activity.type === "SYSTEM") return false;
+  if (can(subject, "activity", "updateAny")) return true;
+  return (
+    can(subject, "activity", "updateOwn") &&
+    activity.createdById === subject.userId &&
+    now.getTime() - activity.createdAt.getTime() < EDIT_WINDOW_MS
+  );
+}
+
 export function can(subject: PermissionSubject, ...[resource, action]: Permission): boolean {
   // Ledenbeheer vraagt twee dingen: eigenaar van deze organisatie én platform-admin.
   if (resource === "member" && !subject.isPlatformAdmin) return false;

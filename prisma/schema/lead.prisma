@@ -1,0 +1,166 @@
+// Leads, tags, fasehistorie en tijdlijn (ARCHITECTURE.md §1.3). RLS, checks en grants staan in de migratie.
+
+enum LeadSource {
+  LINKEDIN
+  COLD_OUTREACH
+  REFERRAL
+  WEBSITE
+  EVENT
+  OTHER
+}
+
+/// Waar een fasewissel vandaan komt. IMPORT telt niet mee in "voor het eerst bereikt" (§7.5).
+enum StageEventSource {
+  USER
+  BULK
+  IMPORT
+  FORM
+  SYSTEM
+  API
+}
+
+enum ActivityType {
+  CALL
+  EMAIL
+  LINKEDIN
+  MEETING
+  NOTE
+  SYSTEM
+}
+
+enum ActivityOutcome {
+  REACHED
+  NOT_REACHED
+  VOICEMAIL
+}
+
+/// OWNERS = interne notitie: alleen zichtbaar voor eigenaren, ook afgedwongen met RLS.
+enum ActivityVisibility {
+  ALL
+  OWNERS
+}
+
+model Lead {
+  id              String     @id @default(uuid(7))
+  organizationId  String
+  stageId         String
+  position        String // fractionele index; COLLATE "C" in de migratie, anders klopt de volgorde niet
+  firstName       String?
+  lastName        String?
+  company         String?
+  jobTitle        String?
+  email           String?
+  emailNormalized String?
+  phone           String?
+  phoneE164       String?
+  linkedinUrl     String?
+  website         String?
+  source          LeadSource
+  sourceDetail    String?
+  ownerId         String
+  notes           String?
+  receivedAt      DateTime   @default(now()) @db.Timestamptz(3)
+  stageChangedAt  DateTime   @default(now()) @db.Timestamptz(3)
+  lostReasonId    String?
+  lostReasonText  String?
+  lastActivityAt  DateTime?  @db.Timestamptz(3)
+  customFields    Json       @default("{}")
+  importJobId     String? // FK komt met de tabel ImportJob (V5)
+  createdById     String?
+  createdAt       DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
+  deletedAt       DateTime?  @db.Timestamptz(3)
+  deletedById     String?
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  stage        PipelineStage @relation(fields: [organizationId, stageId], references: [organizationId, id], onDelete: NoAction)
+  owner        Member        @relation(fields: [organizationId, ownerId], references: [organizationId, userId], onDelete: NoAction)
+  lostReason   LostReason?   @relation(fields: [organizationId, lostReasonId], references: [organizationId, id], onDelete: NoAction)
+  createdBy    User?         @relation("LeadCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  deletedBy    User?         @relation("LeadDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+
+  tags        LeadTag[]
+  stageEvents LeadStageEvent[]
+  activities  Activity[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, emailNormalized], map: "Lead_unique_active_email", where: raw("\"deletedAt\" IS NULL AND \"emailNormalized\" IS NOT NULL"))
+  @@index([organizationId, stageId, position], map: "Lead_board_idx", where: raw("\"deletedAt\" IS NULL"))
+  @@index([organizationId, stageId, stageChangedAt], map: "Lead_stage_changed_idx", where: raw("\"deletedAt\" IS NULL"))
+  @@index([organizationId, receivedAt])
+  @@index([organizationId, ownerId])
+  @@index([organizationId, deletedAt], map: "Lead_trash_idx", where: raw("\"deletedAt\" IS NOT NULL"))
+  @@index([organizationId, phoneE164])
+}
+
+model Tag {
+  id             String   @id @default(uuid(7))
+  organizationId String
+  name           String // uniek per organisatie zonder onderscheid in hoofdletters (index in de migratie)
+  color          String
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  leads        LeadTag[]
+
+  @@unique([organizationId, id])
+}
+
+model LeadTag {
+  organizationId String
+  leadId         String
+  tagId          String
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         Lead         @relation(fields: [organizationId, leadId], references: [organizationId, id], onDelete: Cascade)
+  tag          Tag          @relation(fields: [organizationId, tagId], references: [organizationId, id], onDelete: Cascade)
+
+  @@id([leadId, tagId])
+  @@index([organizationId, tagId])
+}
+
+/// Append-only. Elke lead heeft een eerste event met fromStageId = NULL.
+model LeadStageEvent {
+  id             String           @id @default(uuid(7))
+  organizationId String
+  leadId         String
+  fromStageId    String?
+  toStageId      String
+  source         StageEventSource
+  changedAt      DateTime         @default(now()) @db.Timestamptz(3)
+  changedById    String?
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         Lead           @relation(fields: [organizationId, leadId], references: [organizationId, id], onDelete: Cascade)
+  fromStage    PipelineStage? @relation("EventFromStage", fields: [organizationId, fromStageId], references: [organizationId, id], onDelete: NoAction)
+  toStage      PipelineStage  @relation("EventToStage", fields: [organizationId, toStageId], references: [organizationId, id], onDelete: NoAction)
+  changedBy    User?          @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, changedAt])
+  @@index([organizationId, leadId, changedAt])
+}
+
+/// De tijdlijn van een lead: contactmomenten en automatische SYSTEM-regels.
+model Activity {
+  id             String             @id @default(uuid(7))
+  organizationId String
+  leadId         String
+  type           ActivityType
+  body           String?
+  outcome        ActivityOutcome?
+  visibility     ActivityVisibility @default(ALL)
+  occurredAt     DateTime           @default(now()) @db.Timestamptz(3)
+  metadata       Json               @default("{}")
+  createdById    String?
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         Lead         @relation(fields: [organizationId, leadId], references: [organizationId, id], onDelete: Cascade)
+  createdBy    User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, leadId, occurredAt(sort: Desc)])
+  @@index([organizationId, occurredAt])
+}

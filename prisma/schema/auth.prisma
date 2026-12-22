@@ -22,6 +22,11 @@ model User {
   members     Member[]
   invitations Invitation[]
 
+  createdLeads Lead[]           @relation("LeadCreatedBy")
+  deletedLeads Lead[]           @relation("LeadDeletedBy")
+  stageEvents  LeadStageEvent[]
+  activities   Activity[]
+
   @@map("user")
 }
 
@@ -102,6 +107,14 @@ model Organization {
   lostReasons LostReason[]
   stages      PipelineStage[]
 
+  leads        Lead[]
+  tags         Tag[]
+  leadTags     LeadTag[]
+  stageEvents  LeadStageEvent[]
+  activities   Activity[]
+  auditLogs    AuditLog[]
+  outboxEvents OutboxEvent[]
+
   @@map("organization")
 }
 
@@ -114,6 +127,7 @@ model Member {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: NoAction)
+  ownedLeads   Lead[]
 
   @@unique([organizationId, userId]) // ➕ doel van de tenant-FK's (eigenaar, toegewezene)
   @@index([userId])

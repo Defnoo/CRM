@@ -122,7 +122,7 @@ INDEX(organizationId, receivedAt)
 INDEX(organizationId, ownerId)
 INDEX(organizationId, deletedAt) WHERE deletedAt IS NOT NULL            -- prullenbak
 INDEX(organizationId, phoneE164)
-GIN-trigramindex (pg_trgm) op naam + bedrijf + e-mail                    -- zoeken, via SQL-migratie
+(geen trigramindex: die werkt niet samen met RLS en is niet nodig, zie "Zo is V2 gebouwd" in §5.2)
 Verwijderen: soft delete → na 30 dagen of op AVG-verzoek hard → cascade naar LeadTag, Activity,
 LeadStageEvent, Deal, Task, FormSubmission; AuditLog-regels worden geredigeerd (zie §7.3).
 ```
@@ -351,7 +351,7 @@ Wat daaruit volgt voor elke nieuwe bedrijfstabel:
 
 - **RLS staat in de migratie zelf** (`ENABLE`, `FORCE` en policy `tenant_isolation`), niet in losse bestanden onder `prisma/rls/`. Een tabel kan zo nooit zonder policy live gaan; de isolatietest controleert dat.
 - `FORCE` geldt ook voor `crm_owner`. Een datamigratie moet dus eerst `app.current_org_id` zetten, anders raakt die nul rijen.
-- `app.current_role` (voor interne notities) komt in V4, samen met `Activity`.
+- `app.current_role` is actief sinds V2: de policy `internal_notes_owner_only` op `Activity` laat interne notities alleen door bij de rol owner.
 - Geneste schrijfacties (`connect`, `create` binnen een relatie) weigert de tenantclient: gebruik gewone id-velden.
 
 **Uitzonderingen zonder tenantcontext, en hoe die toch veilig blijven:**
@@ -759,6 +759,19 @@ Uitgangspunt: na fase V5 kan de consultant (en eventueel een klantmedewerker) er
 5. "Meer laden" per kolom (dan een vaste limiet van 200 kaarten per kolom met een melding).
 
 **Wat versie 1 bewust niet doet:** e-mail (uitnodigingen, wachtwoord vergeten, meldingen), het openbare formulier, deals, uitgebreide kengetallen (Benaderd, Gesprekken, conversie, weekgrafiek), klantenoverzicht `/klanten`, fases aanpassen in de UI (de standaardfases staan vast), tags beheren (wel aanmaken tijdens het typen), bulkacties, prullenbak met herstel en automatisch legen, logo-upload, Excel-import, importsjablonen, "Aanvullen/Overschrijven" bij dubbelen, CSV-export, `Ctrl+K`, 2FA, opgeslagen weergaven, organisatie archiveren. Sommige daarvan staan als keuze in §7.6.
+
+**Zo is V2 gebouwd (22 december 2026), met de afwijkingen van dit document:**
+
+- **Geen trigramindex.** Postgres gebruikt zo'n index niet als er een RLS-policy op de tabel staat: `ILIKE` is niet "leakproof" en mag dus pas na de policy draaien. Gemeten met 10.000 leads in één organisatie (lokaal, inclusief RLS): lijst 11 ms, zoeken 25–28 ms, laatste pagina's 19 ms (mediaan); p95 altijd onder 32 ms. Opnieuw meten als een organisatie boven de 50.000 leads komt.
+- **`ctx.record` heet in code `record`** en is alleen te krijgen binnen een transactie: `ctx.transaction(async (tx, record) => …)`. Vastleggen buiten de transactie van de wijziging kan daardoor niet.
+- **Verwijderde leads zijn standaard onvindbaar.** De tenantclient voegt op `Lead` zelf `deletedAt: null` toe. Wie verwijderde leads nodig heeft, noemt `deletedAt` expliciet in het filter (`undefined` = allebei).
+- **`Lead.position` heeft `COLLATE "C"`.** Met een taalcollatie klopt de volgorde van fractionele indexen niet.
+- **Tags gaan op naam**, niet op id: de server hergebruikt een bestaande tag (ongeacht hoofdletters) of maakt hem aan.
+- **Teksten van contactmomenten staan niet in de auditlog**, alleen dat ze gewijzigd zijn. Anders zou een interne notitie daar alsnog leesbaar zijn.
+- **Fase- en eigenaarsnamen in de tijdlijn zijn momentopnames.** Een hernoemde fase verandert oude regels niet.
+- **Overdracht van leads** is verplicht bij het verwijderen van een lid en bij de wissel naar "Alleen lezen", ook voor verwijderde leads.
+- **Gewone tabel in plaats van TanStack Table.** Sorteren, filteren en bladeren gebeuren op de server; TanStack voegt pas iets toe met bulkselectie en een kolomkiezer (N-fase).
+- **`importJobId` heeft nog geen FK**; die komt met de tabel `ImportJob` in V5.
 
 ### 5.3 Welke tabellen wanneer
 

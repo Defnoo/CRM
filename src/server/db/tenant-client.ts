@@ -18,7 +18,8 @@ export type TenantScope = { organizationId: string; role: string };
 
 type RawExecutor = Pick<PrismaClient, "$executeRaw">;
 
-function setTenant(client: RawExecutor, { organizationId, role }: TenantScope) {
+/** Zet de organisatie en rol voor RLS, alleen voor de lopende transactie. */
+export function setTenant(client: RawExecutor, { organizationId, role }: TenantScope) {
   return client.$executeRaw`SELECT set_config('app.current_org_id', ${organizationId}, true), set_config('app.current_role', ${role}, true)`;
 }
 

@@ -50,6 +50,10 @@ model PipelineStage {
   // Tenant-FK: een fase kan alleen bij een pipeline van dezelfde organisatie horen.
   pipeline     Pipeline     @relation(fields: [organizationId, pipelineId], references: [organizationId, id], onDelete: Cascade)
 
+  leads      Lead[]
+  eventsFrom LeadStageEvent[] @relation("EventFromStage")
+  eventsTo   LeadStageEvent[] @relation("EventToStage")
+
   @@unique([organizationId, id])
   @@unique([pipelineId, metricKey], map: "PipelineStage_one_active_metric", where: raw("\"metricKey\" IS NOT NULL AND \"archivedAt\" IS NULL"))
   @@index([organizationId, pipelineId, order])
@@ -65,6 +69,7 @@ model LostReason {
   updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  leads        Lead[]
 
   @@unique([organizationId, id])
   @@index([organizationId, order])

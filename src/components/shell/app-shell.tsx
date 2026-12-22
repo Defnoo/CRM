@@ -6,7 +6,8 @@ export function AppShell({ children, ...sidebar }: AppSidebarProps & { children:
   return (
     <SidebarProvider>
       <AppSidebar {...sidebar} />
-      <SidebarInset>{children}</SidebarInset>
+      {/* min-w-0: een brede tabel scrolt zelf in plaats van de hele pagina op te rekken. */}
+      <SidebarInset className="min-w-0">{children}</SidebarInset>
     </SidebarProvider>
   );
 }

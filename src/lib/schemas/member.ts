@@ -9,5 +9,9 @@ export const addMemberSchema = z.object({
   email: z.string().trim().toLowerCase().max(254, "Maximaal 254 tekens").pipe(z.email("Vul een geldig e-mailadres in")),
   role,
 });
-export const updateMemberRoleSchema = z.object({ memberId, role });
+/** Aan wie de leads gaan, als het lid ze niet meer kan beheren. */
+const transferToUserId = z.string().min(1).max(64).optional();
+
+export const updateMemberRoleSchema = z.object({ memberId, role, transferToUserId });
+export const removeMemberSchema = z.object({ memberId, transferToUserId });
 export const memberIdSchema = z.object({ memberId });

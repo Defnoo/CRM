@@ -10,6 +10,13 @@ export const TENANT_MODELS = {
   Pipeline: "organizationId",
   PipelineStage: "organizationId",
   LostReason: "organizationId",
+  Lead: "organizationId",
+  Tag: "organizationId",
+  LeadTag: "organizationId",
+  LeadStageEvent: "organizationId",
+  Activity: "organizationId",
+  AuditLog: "organizationId",
+  OutboxEvent: "organizationId",
 } as const satisfies Record<string, "id" | "organizationId">;
 
 export class TenantScopeError extends Error {
@@ -86,6 +93,9 @@ export function scopeArgs(organizationId: string, model: string | undefined, ope
     const where = (args.where ?? {}) as Args;
     assertSameTenant(model, where[column], organizationId);
     args.where = { ...where, [column]: organizationId };
+    // Verwijderde leads doen niet mee, tenzij de aanroeper zelf iets over deletedAt zegt. `deletedAt: undefined`
+    // betekent dus: allebei.
+    if (model === "Lead" && !("deletedAt" in where)) (args.where as Args).deletedAt = null;
   }
 
   const scopeCreate = (data: Args): Args => {

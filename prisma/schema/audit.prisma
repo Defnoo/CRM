@@ -1,0 +1,43 @@
+// Auditlog en outbox, beide append-only: crm_app mag alleen lezen en toevoegen (grants in de migratie).
+
+enum ActorType {
+  USER
+  SYSTEM
+  API
+}
+
+/// Bewust zonder FK naar user: de log blijft bestaan als een gebruiker verdwijnt.
+model AuditLog {
+  id             String    @id @default(uuid(7))
+  organizationId String
+  actorType      ActorType
+  actorId        String?
+  action         String
+  entityType     String
+  entityId       String
+  changes        Json      @default("{}") // { veld: [oud, nieuw] }
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, entityType, entityId, createdAt])
+  @@index([organizationId, createdAt])
+}
+
+/// Haak voor automatiseringen (productfase 2). Bevat alleen id's, geen persoonsgegevens.
+model OutboxEvent {
+  id             String    @id @default(uuid(7))
+  organizationId String
+  type           String
+  aggregateType  String
+  aggregateId    String
+  actorType      ActorType
+  actorId        String?
+  payload        Json      @default("{}")
+  occurredAt     DateTime  @default(now()) @db.Timestamptz(3)
+  dispatchedAt   DateTime? @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([occurredAt], map: "OutboxEvent_pending_idx", where: raw("\"dispatchedAt\" IS NULL"))
+}

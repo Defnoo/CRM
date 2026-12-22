@@ -43,7 +43,10 @@ export async function prepareTestDatabase(database: string): Promise<void> {
     execFileSync(process.execPath, [path.resolve(script), ...args], { env, stdio: ["ignore", "ignore", "inherit"] });
   run("node_modules/tsx/dist/cli.mjs", "scripts/db-setup-roles.ts", "--allow-createdb");
   run("node_modules/prisma/build/index.js", "migrate", "deploy");
-  if (database === "crm_e2e") run("node_modules/tsx/dist/cli.mjs", "prisma/seed/index.ts");
+  if (database === "crm_e2e") {
+    run("node_modules/tsx/dist/cli.mjs", "prisma/seed/index.ts");
+    run("node_modules/tsx/dist/cli.mjs", "--conditions=react-server", "prisma/seed/dev.ts");
+  }
 }
 
 const requested = process.argv[1]?.includes("prepare-test-db") ? process.argv[2] : undefined;
