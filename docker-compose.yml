@@ -2,7 +2,7 @@
 # Daarna eenmalig: npm run db:setup -- --allow-createdb
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:18-alpine # zelfde hoofdversie als Railway
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
@@ -12,7 +12,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - crm-postgres:/var/lib/postgresql/data
+      - crm-postgres:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d crm"]
       interval: 5s

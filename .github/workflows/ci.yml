@@ -9,14 +9,47 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-jobs:
-  checks:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+permissions:
+  contents: read
 
+env:
+  # Alleen voor de tijdelijke CI-databases.
+  DATABASE_URL_ADMIN: postgresql://postgres:postgres@localhost:5432/crm
+  CRM_OWNER_PASSWORD: crm_owner_ci
+  CRM_APP_PASSWORD: crm_app_ci
+  CRM_BACKUP_PASSWORD: crm_backup_ci
+  DATABASE_URL_MIGRATE: postgresql://crm_owner:crm_owner_ci@localhost:5432/crm
+  DATABASE_URL: postgresql://crm_app:crm_app_ci@localhost:5432/crm
+  APP_ENV: test
+
+# De jobs zijn onafhankelijk en draaien naast elkaar.
+jobs:
+  static:
+    name: Lint, types en opmaak
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Afhankelijkheden installeren (incl. prisma generate)
+        run: npm ci
+      - name: Lint (incl. tenantregels)
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Opmaak
+        run: npm run format:check
+
+  test:
+    name: Tests en build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
-      postgres:
-        image: postgres:17-alpine
+      postgres: &postgres
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -28,54 +61,26 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
-
-    env:
-      # Alleen voor de tijdelijke CI-database.
-      DATABASE_URL_ADMIN: postgresql://postgres:postgres@localhost:5432/crm
-      CRM_OWNER_PASSWORD: crm_owner_ci
-      CRM_APP_PASSWORD: crm_app_ci
-      DATABASE_URL_MIGRATE: postgresql://crm_owner:crm_owner_ci@localhost:5432/crm
-      DATABASE_URL: postgresql://crm_app:crm_app_ci@localhost:5432/crm
-      APP_ENV: test
-
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: npm
-
       - name: Afhankelijkheden installeren (incl. prisma generate)
         run: npm ci
-
       - name: Databaserollen instellen
         run: npm run db:setup
-
       - name: Migraties toepassen als crm_owner
         run: npm run db:deploy
-
-      - name: Lint (incl. tenantregels)
-        run: npm run lint
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Opmaak
-        run: npm run format:check
-
       - name: Unit- en integratietests
         run: npm test
-
       - name: Productiebuild
         run: npm run build
-
       - name: Playwright-browser installeren
         run: npx playwright install --with-deps chromium
-
       - name: E2E-tests
         run: npm run test:e2e
-
       - name: Playwright-rapport bewaren bij een fout
         if: failure()
         uses: actions/upload-artifact@v4
@@ -83,3 +88,25 @@ jobs:
           name: playwright-report
           path: playwright-report
           retention-days: 7
+
+  backup:
+    name: Back-up en hersteltest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres: *postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Afhankelijkheden installeren
+        run: npm ci
+      - name: Databaserollen instellen
+        run: npm run db:setup
+      - name: Dump maken, terugzetten en vergelijken
+        run: docker/backup/test-restore.sh
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          BACKUP_PASSWORD: ${{ env.CRM_BACKUP_PASSWORD }}

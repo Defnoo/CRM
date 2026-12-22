@@ -1,6 +1,8 @@
 /**
  * Maakt de databaserollen crm_owner (migraties, eigenaar van de tabellen) en crm_app (de app:
  * alleen lezen/schrijven, geen BYPASSRLS) aan of werkt ze bij. Idempotent: mag vaker draaien.
+ * Met CRM_BACKUP_PASSWORD komt daar crm_backup bij: alleen lezen, mét BYPASSRLS, uitsluitend voor pg_dump
+ * (zonder BYPASSRLS weigert pg_dump tabellen met geforceerde RLS).
  *
  * Lokaal:   npm run db:setup -- --allow-createdb   (crm_owner mag dan een shadow-database maken)
  * Railway:  eenmalig met DATABASE_URL_ADMIN = de url van de standaardgebruiker postgres.
@@ -12,6 +14,7 @@ import { Client } from "pg";
 
 const OWNER = "crm_owner";
 const APP = "crm_app";
+const BACKUP = "crm_backup";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -26,6 +29,7 @@ async function main() {
   const adminUrl = required("DATABASE_URL_ADMIN");
   const ownerPassword = required("CRM_OWNER_PASSWORD");
   const appPassword = required("CRM_APP_PASSWORD");
+  const backupPassword = process.env.CRM_BACKUP_PASSWORD;
   const allowCreateDb = process.argv.includes("--allow-createdb");
 
   const client = new Client({ connectionString: adminUrl });
@@ -44,6 +48,10 @@ async function main() {
 
     await ensureRole(OWNER, ownerPassword, `NOSUPERUSER NOBYPASSRLS ${allowCreateDb ? "CREATEDB" : "NOCREATEDB"}`);
     await ensureRole(APP, appPassword, "NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE");
+    if (backupPassword) {
+      await ensureRole(BACKUP, backupPassword, "NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE");
+      await client.query(`GRANT pg_read_all_data TO ${BACKUP}`);
+    }
 
     const statements = [
       // Extensies die een superuser nodig hebben, vooraf aanzetten.
