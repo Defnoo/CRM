@@ -32,6 +32,11 @@ export function OrgProvider({ org, children }: { org: OrgInfo; children: ReactNo
   return <OrgContext value={value}>{children}</OrgContext>;
 }
 
+/** Voor onderdelen die ook buiten een organisatie staan, zoals op /account. */
+export function useOptionalOrg(): OrgValue | null {
+  return useContext(OrgContext);
+}
+
 export function useOrg(): OrgValue {
   const value = useContext(OrgContext);
   if (!value) throw new Error("useOrg hoort binnen een OrgProvider.");

@@ -308,7 +308,7 @@ Bovenop deze context zijn er drie dunne ingangen, en code buiten `src/server/con
 |---|---|---|
 | `requireOrgPage(orgSlug, permissie?)` | Pagina's en layouts onder `/o/[orgSlug]` | Ontbrekende permissie → `forbidden()` (de gebruiker weet dan al dat de organisatie bestaat). |
 | `orgAction({ schema, permission }, handler)` | Alle Server Actions | Zod-validatie van de invoer, permissie, gearchiveerd → weigeren bij schrijfacties, fouten vertaald naar Nederlandse meldingen (nooit een stacktrace), en een uniform resultaattype `{ ok, data } \| { ok: false, error, fieldErrors }`. |
-| `systemContext(organizationId, reden)` | Openbaar formulier, opschoontaken, later workers en webhooks | Alleen importeerbaar vanuit `src/server/system/`. Actor = systeem; rol = `editor`-equivalent, nooit owner, dus geen interne notities. |
+| `systemContext(organizationId, reden)` (vanaf N5) | Openbaar formulier, later workers en webhooks | Alleen importeerbaar vanuit `src/server/system/`. Actor = systeem; rol = `editor`-equivalent, nooit owner, dus geen interne notities. |
 
 ⚠️ **Over "organisatie nooit uit de client-payload"** (PRD §7.2): een Server Action heeft geen url-parameters. De slug gaat dus in de praktijk mee als gebonden argument vanuit de pagina. Dat is veilig, omdat de slug alleen bepaalt *welke organisatie wordt geprobeerd*; het lidmaatschap wordt altijd opnieuw gecontroleerd. De echte regel wordt daarom: **`organizationId` in een payload wordt nooit gebruikt, en elk gerelateerd id (stageId, ownerId, tagIds, leadId) wordt binnen de context-organisatie opgezocht**. De samengestelde FK's vangen een vergeten check alsnog op.
 
@@ -361,7 +361,7 @@ Wat daaruit volgt voor elke nieuwe bedrijfstabel:
 |---|---|
 | Openbaar formulier: welk formulier hoort bij `publicId`? | ➕ Een `SECURITY DEFINER`-functie `resolve_public_form(publicId)` die alleen `(organizationId, formId, isActive)` teruggeeft. Daarna gaat alles via `systemContext(organizationId)`. De kale client is hiervoor niet nodig. |
 | Klantenoverzicht (F10) | De lijst organisaties komt uit `member` (rol owner). Per organisatie draait ➕ **één** samenvattende getypeerde SQL-query onder de normale context, met maximaal 5 tegelijk. 20 organisaties = 20 queries, niet 160. |
-| Opschoontaken (prullenbak na 30 dagen, SPAM, outbox, foutrijen van imports) | Lus over organisaties, per organisatie `systemContext`. |
+| Opschoontaken (prullenbak na 30 dagen, outbox; later SPAM en foutrijen van imports) | `src/server/system/cleanup.ts`: lus over organisaties, per organisatie één transactie met `app.current_org_id` gezet, zodat RLS gewoon geldt. |
 | Better Auth zelf | Gebruikt de kale client op zijn eigen globale tabellen; daar staat geen RLS op. |
 
 ### 2.3 Url-structuur
@@ -428,7 +428,7 @@ Gebouwd met `createAccessControl` van Better Auth en **ook in de browser te impo
 | `import` | create |
 | `settings` | manage (algemeen, pipeline, tags, formulieren, sjablonen, prullenbak) |
 | `member` | invite, updateRole, remove (owner **én** platform-admin) |
-| `organization` | create, archive, delete (alleen platform-admin, geen organisatierol) |
+| `organization` | archive (owner **én** platform-admin). Aanmaken kan elke platform-admin; dat hangt niet aan een organisatierol. |
 
 Regels die niet in een rollenmatrix passen (eigen activiteit binnen 24 uur bewerken, eigenaar moet owner of editor zijn) staan als losse, geteste functies naast de matrix.
 
@@ -440,7 +440,9 @@ Regels die niet in een rollenmatrix passen (eigen activiteit binnen 24 uur bewer
 | Klantaccount aanmaken | Instellingen → Leden → **Account aanmaken**: naam, e-mail en rol (editor of viewer). De server maakt gebruiker, wachtwoord (gehasht met Better Auth) en lidmaatschap in **één transactie** aan, met `mustChangePassword = true`. Het tijdelijke wachtwoord wordt **door het systeem gegenereerd** (≥ 14 tekens), **één keer** getoond met een kopieerknop en nergens leesbaar opgeslagen (alleen de hash). De consultant geeft het via een eigen kanaal door. |
 | Bestaand account toevoegen | Bestaat het e-mailadres al (bijv. iemand die bij twee klanten werkt), dan wordt alleen het lidmaatschap toegevoegd; het wachtwoord verandert niet. |
 | Eerste login | Na het inloggen controleert `(app)/layout` de vlag. Staat die aan, dan wordt elke pagina en elke Server Action omgeleid of geweigerd, behalve `/wachtwoord-wijzigen` en uitloggen. Na het wijzigen (`changePassword`, andere sessies ingetrokken) gaat de vlag uit. |
-| Wachtwoord vergeten (vervanging) | De consultant klikt bij het lid op **Wachtwoord resetten**. In één transactie komt er een nieuw tijdelijk wachtwoord, vervallen alle sessies en gaat de vlag weer aan. Kan niet bij eigenaren en andere beheerders. |
+| Wachtwoord vergeten (vervanging) | De consultant klikt bij het lid op **Wachtwoord resetten**. In één transactie komt er een nieuw tijdelijk wachtwoord, vervallen alle sessies en gaat de vlag weer aan. Kan niet bij eigenaren en andere beheerders. Tweestapsverificatie van het lid gaat daarbij uit (sinds N1). |
+| Tweestapsverificatie (N1) | Verplicht voor een platform-admin: na het eigen wachtwoord leidt elke pagina naar `/tweestaps-instellen` en weigert elke Server Action. Voor anderen een keuze op `/account`. Inloggen vraagt dan ook een code uit de app of een herstelcode (werkt één keer). Er is geen "dit apparaat vertrouwen". |
+| Beheerder buitengesloten | `SEED_ADMIN_RESET=true` met een nieuw tijdelijk wachtwoord in Railway, zie `docs/railway.md` §3. |
 | Rol wijzigen / lid verwijderen | Zoals in §1.5. Omdat het lidmaatschap bij elke request vers wordt gelezen, werkt de wijziging direct. |
 | Beveiliging | Inlogpogingen zijn rate-limited door Better Auth. Er is geen e-mailverificatie, omdat alleen de consultant accounts aanmaakt. Een account kan zichzelf niet registreren (`disableSignUp`). |
 
@@ -825,15 +827,27 @@ Uitgangspunt: na fase V5 kan de consultant (en eventueel een klantmedewerker) er
 - `tests/e2e/live-flow.spec.ts` loopt alle hoofdflows door, lokaal en met een account ook tegen productie (`docs/railway.md` §4).
 - Gemeten met 10.000 leads (mediaan, lokaal): dashboard 14–26 ms, lijst achter "Gewonnen" 47 ms. De cijfers op de demo-gegevens zijn gelijk aan een losse SQL-telling.
 
+**Zo is N1 gebouwd (22 december 2026), met de afwijkingen van dit document:**
+
+- **Tweestapsverificatie** gebruikt de plugin `twoFactor` van Better Auth (app met zescijferige code, tien herstelcodes; geheim en codes staan versleuteld in de database). Ook deze eindpunten zijn van buiten dicht; alles loopt via Server Actions. Vijf foute codes breken een inlogpoging af, na tien is het account een kwartier dicht. Aanzetten logt alle andere apparaten uit. De QR-code maken we zelf (`uqr`), dus het geheim gaat naar geen enkele andere dienst.
+- **De sessie wordt uit `cookies()` gelezen, niet uit `headers()`** (`src/server/auth/session.ts`). Zet een Server Action een nieuwe sessiecookie, dan ververst Next.js de pagina in hetzelfde verzoek en kent alleen `cookies()` de nieuwe waarde.
+- **Bulkacties zijn een lus over de gewone services** (`src/server/leads/bulk.ts`), met per lead een eigen transactie, auditregel en tijdlijn. Eén lead die niet lukt houdt de rest niet tegen. De browser stuurt stukken van 50, met voortgang; een selectie is hooguit 1.000 leads. Geen TanStack Table: een context met een verzameling id's is genoeg. Een editor mag alles behalve verwijderen.
+- **Prullenbak** onder Instellingen, alleen voor de eigenaar. Eén lead meteen definitief verwijderen zit in N6 (AVG).
+- **Definitief verwijderen gebeurt in de database**, in twee functies (`purge_deleted_leads`, `purge_dispatched_events`, `SECURITY DEFINER`), omdat `crm_app` de auditlog en outbox niet mag wijzigen. De termijn van 30 dagen staat in die functie, dus een fout in de app kan nooit eerder verwijderen. RLS geldt ook binnen de functies. In de auditlog blijft staan wat er wanneer met de lead gebeurde, maar de inhoud van de wijzigingen (ook van zijn taken) wordt leeggemaakt. Uitzondering: een taak die al vóór de lead los verwijderd was, is niet meer aan de lead te koppelen; de titel daarvan blijft in de auditlog staan. Dat hoort bij de AVG-functies in N6.
+- **Geen `systemContext`:** de opschoning roept geen gewone services aan. De ingang komt er in N5, als het formulier hem nodig heeft.
+- De opschoning ruimt ook verlopen sessies, verificaties en tellers van de rate limiting op. `ImportJob.errorRows` is nog overal leeg en komt aan de beurt als N6 hem gaat vullen.
+- **CSV-export** volgt de filters van de leadlijst en is alleen voor de eigenaar. De kolommen heten zoals bij de import, dus een export is weer in te lezen. Cellen die Excel als formule zou uitvoeren krijgen een apostrof ervoor. De auditlog bewaart wie wanneer hoeveel leads exporteerde.
+- **Archiveren** maakt alles alleen-lezen, met een melding op elke pagina. Exporteren kan dan nog; de prullenbak wordt ook dan geleegd.
+
 ### 5.3 Welke tabellen wanneer
 
 Het datamodel uit §1 ligt vast. Kolommen op tabellen die in versie 1 bestaan, komen er **allemaal** meteen in (ook `customFields`, `importJobId`, `deletedAt`/`deletedById`, `visibility`, `source` op `LeadStageEvent`, `recurrenceRule`). Tabellen voor latere functies worden pas aangemaakt als de functie komt. Dat is altijd iets toevoegen, nooit iets ombouwen (zie keuze 3 in §7.6).
 
 | Versie 1 | Later (puur toevoegen) |
 |---|---|
-| Better Auth-tabellen (incl. `invitation`, ongebruikt), `Pipeline`, `PipelineStage`, `Lead`, `Tag`, `LeadTag`, `LostReason`, `LeadStageEvent`, `Activity`, `Task`, `ImportJob`, `AuditLog`, `OutboxEvent` | `Deal`, `LeadForm`, `LeadFormTag`, `FormSubmission`, `ImportTemplate`, `SavedView`, `twoFactor` (bij 2FA) |
+| Better Auth-tabellen (incl. `invitation`, ongebruikt), `Pipeline`, `PipelineStage`, `Lead`, `Tag`, `LeadTag`, `LostReason`, `LeadStageEvent`, `Activity`, `Task`, `ImportJob`, `AuditLog`, `OutboxEvent` | `Deal`, `LeadForm`, `LeadFormTag`, `FormSubmission`, `ImportTemplate`, `SavedView` · `twoFactor` (toegevoegd in N1) |
 
-Een paar velden die in versie 1 wel bestaan maar nog niet in de UI zitten: `Lead.deletedAt` (geen herstel-UI), `ImportJob.errorRows` (blijft leeg; foutrijen gaan direct naar de browser), `organization.archivedAt`, `Task.recurrenceRule`.
+Een paar velden die in versie 1 wel bestaan maar nog niet in de UI zitten: `ImportJob.errorRows` (blijft leeg; foutrijen gaan direct naar de browser) en `Task.recurrenceRule`. (`Lead.deletedAt` en `organization.archivedAt` zijn sinds N1 in gebruik.)
 
 ### 5.4 Daarna (volgende fases, voorlopige volgorde)
 
@@ -911,7 +925,7 @@ Bewust **niet** toegevoegd: Redis, een aparte API-laag, een state-library (Zusta
 - **Start:** `npm run start` (standalone-server op `0.0.0.0:$PORT`); healthcheck `/api/health` (controleert de database en meldt de rol, die `crm_app` moet zijn).
 - **Regio:** `europe-west4-drams3a` (EU West Metal, Amsterdam), voor de webservice én de database.
 - **Hobby (railway.com/pricing, december 2026):** $ 5 per maand inclusief $ 5 verbruik, volumes tot 5 GB, altijd aan. Back-ups en PITR werken alleen op Pro (gecontroleerd via de API).
-- **Cron (vanaf N1):** een aparte Railway-service met een cron-schema (dagelijks 03:00) die `scripts/jobs/daily-cleanup.ts` draait. Liever dan een timer in de webservice, want bij meerdere instanties draait die dan dubbel.
+- **Cron (vanaf N1):** een aparte Railway-service met een cron-schema (dagelijks 04:00 UTC, na de back-up van 03:00) die `scripts/jobs/daily-cleanup.ts` draait. Liever dan een timer in de webservice, want bij meerdere instanties draait die dan dubbel.
 - **Variabelen versie 1:** `DATABASE_URL`, `DATABASE_URL_MIGRATE`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` (na de eerste login verwijderen), `APP_ENV`.
 - **Later erbij:** `RESEND_API_KEY`, `EMAIL_FROM` (N4); `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `IP_HASH_SECRET`, opslagvariabelen (N5).
 
@@ -980,11 +994,11 @@ Bewust geaccepteerd. Deze lijst staat ook in `CLAUDE.md`, zodat niemand ze per o
 | 1 | **Fasevolgorde of meetpunt wijzigen verandert oude cijfers.** "Een latere fase" en de meetpunten worden berekend met de *huidige* instellingen van de fases. Er worden geen snapshots bewaard. | Herschikt de owner fases of verplaatst hij een meetpunt, dan veranderen de cijfers van vorige periodes mee. In versie 1 staan de fases vast, dus dit speelt pas vanaf N2. Dan komt er een waarschuwing in de fase-instellingen. | Bewust niet opgelost (besluit 21 december). Snapshots op `LeadStageEvent` kunnen later; de historie zelf gaat niet verloren. |
 | 2 | **Geïmporteerde leads tellen niet mee in "voor het eerst bereikt".** Fase-events met `source = IMPORT` tellen wel mee in momentopnames (leads per fase, open leads), niet in periodecijfers zoals "Gewonnen" (V6) en later Benaderd/Gesprekken/conversie. | Een lead die direct in "Gewonnen" wordt geïmporteerd, telt niet als "gewonnen deze maand". Pas als hij daarna handmatig van fase wisselt, telt hij mee. | Zo bedoeld (besluit 21 december) |
 | 3 | **Geen e-mail.** Geen uitnodigingen, geen "wachtwoord vergeten", geen meldingen. | Wachtwoord vergeten → de consultant reset het (§2.7). | N4 |
-| 4 | **Verwijderen is niet herstelbaar via de UI.** Alleen "Ongedaan maken" in de toast direct na het verwijderen. De gegevens blijven in de database (`deletedAt`). | Een AVG-verzoek tot definitief verwijderen moet in versie 1 handmatig door de bouwer worden uitgevoerd. | N1 (prullenbak), N6 (AVG-functies) |
+| 4 | **Eén lead meteen definitief verwijderen kan niet via de UI.** Een verwijderde lead staat 30 dagen in de prullenbak en verdwijnt dan vanzelf (sinds N1). In de nachtelijke back-ups staat hij daarna nog hooguit 30 dagen. | Een AVG-verzoek dat niet kan wachten moet de bouwer met de hand uitvoeren. | N6 (AVG-functies) |
 | 5 | **Als de proef mislukt: geen RLS.** De scheiding steunt dan op de applicatielaag, `organizationId` in alle koppelingen en de isolatietests. | Eén vergeten filter in code die buiten de tenantclient om gaat, wordt niet door de database opgevangen. | N1 (zie keuze 8) |
 | 6 | **Dubbelen bij import worden alleen overgeslagen.** | Bestaande leads worden nooit bijgewerkt via een import. | N6 |
-| 7 | **Geen staging, geen 2FA, vaste standaardfases, initialen in plaats van logo's.** | Omdat er geen 2FA is: tot en met N1 alleen testdata in productie. | N1, N2, N5 |
-| 8 | **Back-ups staan voorlopig bij Railway zelf, en er is geen melding als er een mislukt.** | Bij verlies van het Railway-account zijn database en back-ups allebei weg. Zie §6.4 en `docs/railway.md` §5. | Vóór echte klantdata (uiterlijk N1): opslag buiten Railway |
+| 7 | **Geen staging, vaste standaardfases, initialen in plaats van logo's.** (2FA is er sinds N1.) | | N2, N5 |
+| 8 | **Back-ups staan voorlopig bij Railway zelf, en er is geen melding als er een mislukt.** | Bij verlies van het Railway-account zijn database en back-ups allebei weg. Zie §6.4 en `docs/railway.md` §5. | Vóór echte klantdata: opslag buiten Railway. **Staat nog open** (vraagt een account van de opdrachtgever). |
 
 ### 7.6 Open keuzes
 

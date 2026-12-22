@@ -11,7 +11,7 @@ import { useAction } from "@/hooks/use-action";
 import { orgPath } from "@/lib/routes";
 import { updateOrganizationAction } from "@/server/organizations/actions";
 
-export function GeneralSettingsForm(props: { name: string; slug: string }) {
+export function GeneralSettingsForm(props: { name: string; slug: string; isReadOnly: boolean }) {
   const router = useRouter();
   const { run, isPending, error, fieldErrors } = useAction();
   const [name, setName] = useState(props.name);
@@ -38,6 +38,7 @@ export function GeneralSettingsForm(props: { name: string; slug: string }) {
           value={name}
           onChange={(event) => setName(event.target.value)}
           required
+          disabled={props.isReadOnly}
           error={fieldErrors.name}
         />
         <FormField
@@ -46,6 +47,7 @@ export function GeneralSettingsForm(props: { name: string; slug: string }) {
           value={slug}
           onChange={(event) => setSlug(event.target.value)}
           required
+          disabled={props.isReadOnly}
           description={
             slug === props.slug
               ? `De url is /o/${slug}`
@@ -53,9 +55,11 @@ export function GeneralSettingsForm(props: { name: string; slug: string }) {
           }
           error={fieldErrors.slug}
         />
-        <Button type="submit" disabled={isPending} className="sm:self-start">
-          {isPending ? "Bezig met opslaan…" : "Opslaan"}
-        </Button>
+        {!props.isReadOnly && (
+          <Button type="submit" disabled={isPending} className="sm:self-start">
+            {isPending ? "Bezig met opslaan…" : "Opslaan"}
+          </Button>
+        )}
       </FieldGroup>
     </form>
   );

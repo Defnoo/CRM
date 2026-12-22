@@ -18,10 +18,13 @@ import { FieldGroup } from "@/components/ui/field";
 /** Vraagt waarom een lead verloren is. Invullen hoeft niet; sluiten breekt de wissel af. */
 export function LostReasonDialog({
   stageName,
+  count = 1,
   onCancel,
   onConfirm,
 }: {
   stageName: string;
+  /** Aantal leads bij een bulkactie; ze krijgen allemaal dezelfde reden. */
+  count?: number;
   onCancel: () => void;
   onConfirm: (reason: { lostReasonId?: string; lostReasonText?: string }) => void;
 }) {
@@ -40,7 +43,10 @@ export function LostReasonDialog({
         <form onSubmit={handleSubmit} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>Naar {stageName}</DialogTitle>
-            <DialogDescription>Waarom ging deze lead verloren? Invullen hoeft niet.</DialogDescription>
+            <DialogDescription>
+              {count === 1 ? "Waarom ging deze lead verloren?" : `Waarom gingen deze ${count} leads verloren?`} Invullen
+              hoeft niet.
+            </DialogDescription>
           </DialogHeader>
           <FieldGroup>
             <SelectField

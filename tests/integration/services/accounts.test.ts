@@ -79,7 +79,10 @@ describe("account met tijdelijk wachtwoord", () => {
     const otherDevice = cookieOf(await signIn(client.email, client.password));
 
     vi.resetModules();
-    vi.doMock("next/headers", () => ({ headers: async () => headers, cookies: async () => ({ set: () => {} }) }));
+    vi.doMock("next/headers", () => ({
+      headers: async () => headers,
+      cookies: async () => ({ set: () => {}, toString: () => headers.get("cookie") }),
+    }));
     const { changePasswordAction } = await import("@/server/account/actions");
     const next = "mijn eigen wachtwoord 1";
     const wrong = await changePasswordAction({

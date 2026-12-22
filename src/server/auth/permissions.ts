@@ -12,6 +12,7 @@ const statement = {
   import: ["create"],
   settings: ["manage"],
   member: ["invite", "updateRole", "remove"],
+  organization: ["archive"],
 } as const;
 
 export const accessControl = createAccessControl(statement);
@@ -32,9 +33,10 @@ export const orgRoles = {
     import: [...statement.import],
     settings: [...statement.settings],
     member: [...statement.member],
+    organization: [...statement.organization],
   }),
   editor: accessControl.newRole({
-    lead: ["read", "create", "update"],
+    lead: ["read", "create", "update", "bulk"],
     activity: ["read", "create", "updateOwn"],
     task: ["read", "create", "update", "delete"],
     import: ["create"],
@@ -73,7 +75,7 @@ export function canEditActivity(
 }
 
 export function can(subject: PermissionSubject, ...[resource, action]: Permission): boolean {
-  // Ledenbeheer vraagt twee dingen: eigenaar van deze organisatie én platform-admin.
-  if (resource === "member" && !subject.isPlatformAdmin) return false;
+  // Ledenbeheer en archiveren vragen twee dingen: eigenaar van deze organisatie én platform-admin.
+  if ((resource === "member" || resource === "organization") && !subject.isPlatformAdmin) return false;
   return orgRoles[subject.role].authorize({ [resource]: [action] }).success;
 }

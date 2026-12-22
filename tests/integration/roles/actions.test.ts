@@ -36,6 +36,8 @@ type OrgCase = {
   run: (slug: string, target: Target) => Promise<ActionResult<unknown>>;
   /** Wie mag dit? "editor" = ook de eigenaar; "admin" = alleen een eigenaar die ook platform-admin is. */
   allowed: "editor" | "owner" | "admin";
+  /** Terughalen uit het archief moet juist wel kunnen. */
+  worksWhenArchived?: boolean;
 };
 
 const FORBIDDEN = "Je hebt geen rechten voor deze actie.";
@@ -46,6 +48,11 @@ const ORG_ACTIONS: Record<string, OrgCase> = {
   updateOrganizationAction: {
     run: (slug) => organizationActions.updateOrganizationAction(slug, { name: "Nieuwe naam", slug }),
     allowed: "owner",
+  },
+  archiveOrganizationAction: {
+    run: (slug) => organizationActions.archiveOrganizationAction(slug, { archived: false }),
+    allowed: "admin",
+    worksWhenArchived: true,
   },
   addMemberAction: {
     run: (slug) => memberActions.addMemberAction(slug, { name: "Nieuw Lid", email: newEmail(), role: "viewer" }),
@@ -83,6 +90,23 @@ const ORG_ACTIONS: Record<string, OrgCase> = {
   restoreLeadAction: {
     run: (slug, { deletedLeadId }) => leadActions.restoreLeadAction(slug, { leadId: deletedLeadId }),
     allowed: "owner",
+  },
+  bulkUpdateLeadsAction: {
+    run: (slug, { leadId }) =>
+      leadActions.bulkUpdateLeadsAction(slug, { leadIds: [leadId], change: { type: "addTag", tag: "Bulk" } }),
+    allowed: "editor",
+  },
+  bulkDeleteLeadsAction: {
+    run: (slug, { leadId }) => leadActions.bulkDeleteLeadsAction(slug, { leadIds: [leadId] }),
+    allowed: "owner",
+  },
+  bulkRestoreLeadsAction: {
+    run: (slug, { deletedLeadId }) => leadActions.bulkRestoreLeadsAction(slug, { leadIds: [deletedLeadId] }),
+    allowed: "owner",
+  },
+  selectAllLeadsAction: {
+    run: (slug) => leadActions.selectAllLeadsAction(slug, { query: "zoek=doel" }),
+    allowed: "editor",
   },
   createActivityAction: {
     run: (slug, { leadId }) => activityActions.createActivityAction(slug, { leadId, type: "CALL", body: "Gebeld" }),
@@ -146,7 +170,17 @@ const importInput = () => ({
     tags: [],
   },
 });
-const USER_ACTIONS = ["createOrganizationAction", "changePasswordAction", "signOutAction"];
+const USER_ACTIONS = [
+  "createOrganizationAction",
+  "changePasswordAction",
+  "signOutAction",
+  // Zie services/two-factor.test.ts.
+  "verifySignInCodeAction",
+  "startTwoFactorAction",
+  "confirmTwoFactorAction",
+  "renewBackupCodesAction",
+  "disableTwoFactorAction",
+];
 
 let slug: string;
 let organizationId: string;
@@ -208,7 +242,7 @@ it("elke Server Action staat in deze test", async () => {
   expect(names.sort()).toEqual([...Object.keys(ORG_ACTIONS), ...USER_ACTIONS].sort());
 });
 
-describe.each(Object.entries(ORG_ACTIONS))("%s", (_name, { run, allowed }) => {
+describe.each(Object.entries(ORG_ACTIONS))("%s", (_name, { run, allowed, worksWhenArchived }) => {
   const refused = allowed === "editor" ? (["viewer"] as const) : (["editor", "viewer"] as const);
   it.each(refused)("weigert %s", async (role) => {
     session.user = users[role];
@@ -242,18 +276,19 @@ describe.each(Object.entries(ORG_ACTIONS))("%s", (_name, { run, allowed }) => {
     expect(await run("bestaat-niet", target)).toEqual(outsider);
   });
 
-  it("weigert zonder sessie, met een tijdelijk wachtwoord en in een gearchiveerde organisatie", async () => {
+  it("weigert zonder sessie, vóór de eerste stappen en in een gearchiveerde organisatie", async () => {
     expect(await run(slug, target)).toMatchObject({ ok: false, error: "Je bent uitgelogd. Log opnieuw in." });
     session.user = { ...admin, mustChangePassword: true };
     expect(await run(slug, target)).toMatchObject({ ok: false, error: "Kies eerst een nieuw wachtwoord." });
+    session.user = { ...admin, mustSetUpTwoFactor: true };
+    expect(await run(slug, target)).toMatchObject({ ok: false, error: "Stel eerst tweestapsverificatie in." });
 
     const { owner, ctx } = await createOrganization();
     await basePrisma().organization.update({ where: { id: ctx.organization.id }, data: { archivedAt: new Date() } });
     session.user = owner;
-    expect(await run(ctx.organization.slug, target)).toMatchObject({
-      ok: false,
-      error: expect.stringContaining("gearchiveerd"),
-    });
+    expect(await run(ctx.organization.slug, target)).toMatchObject(
+      worksWhenArchived ? { ok: true } : { ok: false, error: expect.stringContaining("gearchiveerd") },
+    );
   });
 });
 
@@ -301,6 +336,22 @@ describe("leads van een andere organisatie", () => {
     expect(await ORG_ACTIONS[name].run(other.ctx.organization.slug, target)).toMatchObject({ ok: false });
     expect(await snapshot()).toEqual(before);
   });
+
+  it.each(["bulkUpdateLeadsAction", "bulkDeleteLeadsAction", "bulkRestoreLeadsAction"])(
+    "%s slaat ze over",
+    async (name) => {
+      const other = await createOrganization();
+      session.user = other.owner;
+      const where = { id: { in: [target.leadId, target.deletedLeadId] }, deletedAt: undefined };
+      const snapshot = () => ownerCtx.db.lead.findMany({ where, include: { tags: true }, orderBy: { id: "asc" } });
+      const before = await snapshot();
+      expect(await ORG_ACTIONS[name].run(other.ctx.organization.slug, target)).toMatchObject({
+        ok: true,
+        data: { done: 0, failed: 1 },
+      });
+      expect(await snapshot()).toEqual(before);
+    },
+  );
 });
 
 describe("bescherming van eigenaren en beheerders", () => {

@@ -9,6 +9,7 @@ const MATRIX: [Permission, boolean, boolean, boolean][] = [
   [["lead", "delete"], true, false, false],
   [["lead", "restore"], true, false, false],
   [["lead", "export"], true, false, false],
+  [["lead", "bulk"], true, true, false],
   [["activity", "read"], true, true, true],
   [["activity", "create"], true, true, false],
   [["activity", "updateAny"], true, false, false],
@@ -37,5 +38,11 @@ describe("rechtenmatrix", () => {
       expect(can({ role: "editor", isPlatformAdmin: true }, "member", action)).toBe(false);
       expect(can({ role: "viewer", isPlatformAdmin: true }, "member", action)).toBe(false);
     }
+  });
+
+  it("archiveren ook", () => {
+    expect(can({ role: "owner", isPlatformAdmin: true }, "organization", "archive")).toBe(true);
+    expect(can({ role: "owner", isPlatformAdmin: false }, "organization", "archive")).toBe(false);
+    expect(can({ role: "editor", isPlatformAdmin: true }, "organization", "archive")).toBe(false);
   });
 });

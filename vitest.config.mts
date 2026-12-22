@@ -20,6 +20,8 @@ export default defineConfig({
           // Maakt de lege database crm_test; de tests raken de ontwikkeldatabase nooit aan.
           globalSetup: ["tests/helpers/global-setup.ts"],
           setupFiles: ["tests/helpers/setup-env.ts"],
+          // Zo bereikt vi.mock("next/headers") ook de nextCookies-plugin, die in een Server Action de cookies zet.
+          server: { deps: { inline: [/better-auth/] } },
           testTimeout: 20_000,
           hookTimeout: 20_000,
         },

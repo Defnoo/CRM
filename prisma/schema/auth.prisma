@@ -13,6 +13,7 @@ model User {
   banReason          String?
   banExpires         DateTime? @db.Timestamptz(3)
   mustChangePassword Boolean   @default(false) // ➕ true na een tijdelijk wachtwoord
+  twoFactorEnabled   Boolean   @default(false) // van de two-factor-plugin; pas true na de eerste geldige code
   lastOrganizationId String? // ➕ alleen gemak; bewust zonder FK, nooit voor autorisatie
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
@@ -21,6 +22,7 @@ model User {
   accounts    Account[]
   members     Member[]
   invitations Invitation[]
+  twoFactor   TwoFactor?
 
   createdLeads   Lead[]           @relation("LeadCreatedBy")
   deletedLeads   Lead[]           @relation("LeadDeletedBy")
@@ -83,6 +85,21 @@ model Verification {
 
   @@index([identifier])
   @@map("verification")
+}
+
+/// Tweestapsverificatie. Geheim en herstelcodes zijn versleuteld met BETTER_AUTH_SECRET.
+model TwoFactor {
+  id                      String    @id @default(uuid(7))
+  userId                  String    @unique
+  secret                  String
+  backupCodes             String
+  verified                Boolean   @default(true) // false zolang de eerste code nog niet is ingevoerd
+  failedVerificationCount Int       @default(0)
+  lockedUntil             DateTime? @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("twoFactor")
 }
 
 model RateLimit {

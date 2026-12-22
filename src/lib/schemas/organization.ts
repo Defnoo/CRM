@@ -10,3 +10,5 @@ export const organizationSchema = z.object({
     .max(SLUG_MAX_LENGTH, `Maximaal ${SLUG_MAX_LENGTH} tekens`)
     .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Gebruik alleen kleine letters, cijfers en losse streepjes"),
 });
+
+export const archiveOrganizationSchema = z.object({ archived: z.boolean() });

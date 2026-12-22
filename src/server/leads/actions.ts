@@ -1,17 +1,22 @@
 "use server";
 
+import { loadLeadFilters } from "@/lib/lead-filters";
 import { leadName } from "@/lib/leads";
 import {
+  bulkUpdateLeadsSchema,
   changeLeadStageSchema,
   checkLeadEmailSchema,
   createLeadSchema,
+  leadFilterQuerySchema,
   leadIdSchema,
+  leadIdsSchema,
   updateLeadSchema,
 } from "@/lib/schemas/lead";
 import { searchLeadsSchema } from "@/lib/schemas/task";
 import { orgAction } from "@/server/context/actions";
 import { refreshOrganization } from "@/server/context/refresh";
-import { searchLeads } from "./queries";
+import { bulkDeleteLeads, bulkRestoreLeads, bulkUpdateLeads } from "./bulk";
+import { listLeadIds, searchLeads } from "./queries";
 import { changeLeadStage, createLead, findLeadByEmail, restoreLead, softDeleteLead, updateLead } from "./service";
 
 export const createLeadAction = orgAction(
@@ -67,4 +72,26 @@ export const restoreLeadAction = orgAction(
     await restoreLead(ctx, input);
     refreshOrganization(ctx);
   },
+);
+
+// De bulkacties verversen zelf niets: de browser stuurt een grote selectie in stukken en ververst na het laatste.
+export const bulkUpdateLeadsAction = orgAction(
+  { schema: bulkUpdateLeadsSchema, permission: ["lead", "bulk"] },
+  bulkUpdateLeads,
+);
+
+export const bulkDeleteLeadsAction = orgAction(
+  { schema: leadIdsSchema, permission: ["lead", "delete"] },
+  bulkDeleteLeads,
+);
+
+export const bulkRestoreLeadsAction = orgAction(
+  { schema: leadIdsSchema, permission: ["lead", "restore"] },
+  bulkRestoreLeads,
+);
+
+/** Voor "Selecteer alle leads" die bij de huidige filters horen. */
+export const selectAllLeadsAction = orgAction(
+  { schema: leadFilterQuerySchema, permission: ["lead", "bulk"] },
+  async (ctx, { query }) => listLeadIds(ctx, await loadLeadFilters(new URLSearchParams(query))),
 );

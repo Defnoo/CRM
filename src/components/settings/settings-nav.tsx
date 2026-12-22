@@ -10,6 +10,7 @@ export function SettingsNav({ orgSlug, canManageMembers }: { orgSlug: string; ca
   const tabs = [
     { label: "Algemeen", href: orgPath(orgSlug, "instellingen") },
     ...(canManageMembers ? [{ label: "Leden", href: orgPath(orgSlug, "instellingen/leden") }] : []),
+    { label: "Prullenbak", href: orgPath(orgSlug, "instellingen/prullenbak") },
   ];
   return (
     <nav aria-label="Instellingen" className="flex gap-1">

@@ -17,6 +17,8 @@ export async function createUser(overrides: { role?: "admin" | "user"; mustChang
     email: user.email,
     isPlatformAdmin: user.role === "admin",
     mustChangePassword: user.mustChangePassword,
+    hasTwoFactor: user.role === "admin",
+    mustSetUpTwoFactor: false,
     lastOrganizationId: null,
   };
   return sessionUser;

@@ -11,7 +11,7 @@ Multi-tenant lead-CRM voor een leadgeneratie-consultant die voor meerdere klantb
 - Bouw **alleen wat in versie 1 zit.** Alles uit "Wat versie 1 bewust niet doet" (§5.2) en de N-fases (§5.4) bouw je niet "alvast", ook niet als het klein lijkt. Het datamodel is wel al voorbereid (§5.3).
 - Loopt een fase uit, gebruik dan de **schraplijst** in §5.2 in plaats van stilletjes scope te laten vallen. Meld wat er geschrapt is.
 - De open keuzes in §7.6 zijn besloten: overal de aanbeveling.
-- **Tot en met N1 (2FA) alleen testdata in productie.** Nooit echte klant- of leadgegevens importeren of seeden.
+- **Alleen testdata in productie** totdat 2FA van de beheerder aanstaat én de back-ups buiten Railway staan (`docs/railway.md` §5). Nooit echte klant- of leadgegevens importeren of seeden.
 - Na elke fase: committen en pushen, en de opdrachtgever laten zien wat er te testen is (url, testaccounts, stappen).
 - Versies opzoeken met Context7 en de versie in de vraag noemen (Next.js 16, Prisma 7, Better Auth 1.x, dnd-kit). Niet op geheugen vertrouwen.
 
@@ -52,7 +52,7 @@ formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx
 ```
 
 - `service.ts` kent geen Next.js: geen `cookies()`, `headers()` of `redirect()`. Alleen `ctx` + invoer. (Later roepen workers en een API dezelfde services aan.)
-- **Eén schrijfroute per domeinactie.** Een lead aanmaken gaat altijd via `insertLeads` (`createLead` voor één, de import per batch, `upsertLeadByEmail` voor formulieren), een fasewissel altijd via `changeLeadStage`, of het nu uit de dialoog, het bord, de lijst of de import komt.
+- **Eén schrijfroute per domeinactie.** Bulkacties roepen per lead dezelfde services aan (`src/server/leads/bulk.ts`). Een lead aanmaken gaat altijd via `insertLeads` (`createLead` voor één, de import per batch, `upsertLeadByEmail` voor formulieren), een fasewissel altijd via `changeLeadStage`, of het nu uit de dialoog, het bord, de lijst of de import komt.
 - Elke schrijfactie draait in `ctx.transaction(async (tx, record) => …)` en legt **in dezelfde transactie** via `record` een auditregel, waar nodig een tijdlijnregel (`Activity` type `SYSTEM`) en een `OutboxEvent` vast.
 - Elke nieuwe lead krijgt een eerste `LeadStageEvent` (`fromStageId = NULL`) met de juiste `source` (`USER`, `BULK`, `IMPORT`, `FORM`, `SYSTEM`, `API`).
 - Bestanden in `src/server/` beginnen met `import "server-only"`. `src/lib/` en `permissions.ts` zijn client-veilig.
@@ -68,6 +68,7 @@ formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx
 - **Elke nieuwe bedrijfstabel krijgt RLS in dezelfde migratie** (`ENABLE`, `FORCE`, policy `tenant_isolation`), en komt in `TENANT_MODELS` en in de isolatietest-registry. Datamigraties zetten eerst `app.current_org_id` (zie `ARCHITECTURE.md` §2.2).
 - `Lead.position` (volgorde op het bord) komt altijd uit `findPosition`/`findPositions`/`positionBetween` in `src/server/pipeline/ordering.ts`, nooit rechtstreeks uit `generateKeyBetween`.
 - Samengestelde indexen beginnen met `organizationId`.
+- Definitief verwijderen van leads gebeurt alleen door de databasefunctie `purge_deleted_leads()` (dagelijkse opschoning). Komen er persoonsgegevens in de audit van een ander model bij, laat die functie ze dan ook wissen. De termijn staat daar én in `TRASH_DAYS`.
 - Soft delete alleen op `Lead`. De tenantclient verbergt verwijderde leads vanzelf; noem `deletedAt` expliciet in het filter als je ze nodig hebt. `Pipeline`, `PipelineStage`, `LostReason` (en later `LeadForm`) worden gearchiveerd, nooit hard verwijderd.
 - `LeadStageEvent`, `AuditLog`, `OutboxEvent` zijn append-only. Een nieuwe append-only-tabel: `REVOKE UPDATE, DELETE` in de migratie én toevoegen aan `APPEND_ONLY_TABLES` in `scripts/db-setup-roles.ts`.
 - Tekst van contactmomenten nooit in audit of outbox; outbox bevat alleen id's en codes.
@@ -79,10 +80,11 @@ formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx
 
 - Geen zelfregistratie (`disableSignUp`), geen e-mailverificatie, geen Resend.
 - De platform-admin maakt accounts aan met een **door het systeem gegenereerd tijdelijk wachtwoord** dat één keer wordt getoond. `user.mustChangePassword = true` → alles behalve `/wachtwoord-wijzigen` en uitloggen wordt geblokkeerd tot het wachtwoord is gewijzigd.
-- "Wachtwoord vergeten" = de consultant reset het wachtwoord (nieuw tijdelijk wachtwoord, sessies ingetrokken).
+- "Wachtwoord vergeten" = de consultant reset het wachtwoord (nieuw tijdelijk wachtwoord, sessies ingetrokken). Dat zet ook tweestapsverificatie van dat lid uit.
+- **Tweestapsverificatie is verplicht voor een platform-admin** (`/tweestaps-instellen`), voor anderen een keuze. Beheerder buitengesloten: `SEED_ADMIN_RESET`, zie `docs/railway.md` §3. Geheimen en herstelcodes nooit loggen.
 - Het tijdelijke wachtwoord nooit loggen of leesbaar opslaan.
 - Van Better Auth is alleen `POST /api/auth/sign-in/email` van buiten bereikbaar. Zet geen andere eindpunten open; gebruik Server Actions.
-- Ledenbeheer mag alleen voor een eigenaar die ook platform-admin is. De rol eigenaar is niet toe te kennen.
+- Ledenbeheer en archiveren mogen alleen voor een eigenaar die ook platform-admin is. De rol eigenaar is niet toe te kennen.
 
 ## Tests (een functie is pas af met een test)
 
@@ -97,10 +99,10 @@ formulier/knop → server/<domein>/actions.ts (orgAction) → service.ts → ctx
 1. **Fasevolgorde of meetpunt wijzigen verandert oude cijfers.** Er worden geen snapshots bewaard (besluit 21 december 2026).
 2. **Fase-events met `source = IMPORT` tellen niet mee in "voor het eerst bereikt"/periodecijfers**, wel in momentopnames.
 3. Geen e-mail; wachtwoordherstel via de consultant.
-4. Verwijderde leads zijn alleen via "Ongedaan maken" in de toast te herstellen; de data blijft in de database.
+4. Verwijderde leads staan 30 dagen in de prullenbak en verdwijnen dan vanzelf; één lead meteen definitief verwijderen kan pas in N6.
 5. (Vervallen: de proef is geslaagd, RLS is actief sinds V1.)
 6. Dubbelen bij import worden alleen overgeslagen.
-7. Geen staging, geen 2FA, vaste standaardfases, initialen in plaats van logo's.
+7. Geen staging, vaste standaardfases, initialen in plaats van logo's.
 
 Volledige lijst met gevolgen: `ARCHITECTURE.md` §7.5.
 
@@ -129,6 +131,7 @@ Hosting: Railway Hobby, één omgeving `production`, **regio EU West (Amsterdam)
 | `npm run db:seed` | Eerste beheerder aanmaken uit `SEED_ADMIN_*` (alleen als er nog geen is) |
 | `npm run db:seed:dev` | Demo-gegevens: 3 organisaties, 3 accounts, 300 leads en taken (alleen localhost; accounts in `prisma/seed/demo-accounts.ts`) |
 | `npm run db:release` | Migraties + seed (pre-deploy op Railway) |
+| `npm run job:cleanup` | Dagelijkse opschoning (cron-service op Railway): prullenbak na 30 dagen, outbox, verlopen sessies |
 | `npm run dev` | Ontwikkelserver |
 | `npm run lint` · `npm run typecheck` · `npm run format:check` | Controles (lint bewaakt de tenantregels) |
 | `npm test` | Vitest (unit + integratie; maakt zelf de wegwerpdatabase `crm_test`) |

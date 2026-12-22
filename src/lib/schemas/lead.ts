@@ -78,6 +78,30 @@ export const changeLeadStageSchema = z.object({
 export const leadIdSchema = z.object({ leadId: idSchema });
 export const checkLeadEmailSchema = z.object({ email: z.string().max(254), exceptLeadId: idSchema.optional() });
 
+/** Zoveel leads per verzoek; de browser stuurt een grotere selectie in stukken, met voortgang. */
+export const BULK_BATCH = 50;
+/** Zoveel leads in één selectie. */
+export const BULK_LIMIT = 1000;
+
+const leadIds = z.array(idSchema).min(1).max(BULK_BATCH);
+const tagName = leadFields.shape.tags.element;
+export const bulkUpdateLeadsSchema = z.object({
+  leadIds,
+  change: z.discriminatedUnion("type", [
+    changeLeadStageSchema
+      .pick({ stageId: true, lostReasonId: true, lostReasonText: true })
+      .extend({ type: z.literal("stage") }),
+    z.object({ type: z.literal("owner"), ownerId: idSchema }),
+    z.object({ type: z.literal("addTag"), tag: tagName }),
+    z.object({ type: z.literal("removeTag"), tag: tagName }),
+  ]),
+});
+export const leadIdsSchema = z.object({ leadIds });
+/** De filters zoals ze in de url staan. */
+export const leadFilterQuerySchema = z.object({ query: z.string().max(4000) });
+
+export type BulkChange = z.input<typeof bulkUpdateLeadsSchema>["change"];
+export type BulkUpdateLeadsInput = z.output<typeof bulkUpdateLeadsSchema>;
 export type CreateLeadInput = z.output<typeof createLeadSchema>;
 export type UpdateLeadInput = z.output<typeof updateLeadSchema>;
 export type ChangeLeadStageInput = z.output<typeof changeLeadStageSchema>;

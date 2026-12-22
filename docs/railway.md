@@ -2,7 +2,7 @@
 
 Railway leest `railway.json` niet meer voor nieuwe services (zie `ARCHITECTURE.md` §6.4). Daarom staan de instellingen hier, zodat ze reproduceerbaar zijn. Alles staat in **regio EU West Metal (Amsterdam), `europe-west4-drams3a`**, vanwege de AVG.
 
-> Tot en met fase N1 (2FA) staat er **alleen testdata** in productie.
+> Er staat **alleen testdata** in productie totdat de beheerder tweestapsverificatie heeft ingesteld en de back-ups buiten Railway staan (§5).
 
 ## 1. Project en database
 
@@ -58,8 +58,17 @@ De app mag nooit als `postgres` verbinden: een superuser omzeilt RLS.
 
 1. Zet `SEED_ADMIN_EMAIL`, `SEED_ADMIN_NAME` en `SEED_ADMIN_PASSWORD` (12 tot 128 tekens) bij de variabelen van `web` en deploy.
 2. De deploylog meldt "Seed: beheerder aangemaakt."
-3. Log in en kies meteen een eigen wachtwoord.
+3. Log in, kies meteen een eigen wachtwoord en stel tweestapsverificatie in met een authenticator-app. **Bewaar de herstelcodes**, bijvoorbeeld in je wachtwoordmanager.
 4. **Verwijder daarna `SEED_ADMIN_PASSWORD`.** De seed doet niets meer zodra er een beheerder is.
+
+### Beheerder kan niet meer inloggen
+
+Wachtwoord vergeten, of telefoon én herstelcodes kwijt:
+
+1. Zet bij `web` de variabelen `SEED_ADMIN_EMAIL` (het bestaande adres), `SEED_ADMIN_PASSWORD` (nieuw, tijdelijk) en `SEED_ADMIN_RESET` = `true`, en deploy.
+2. De deploylog meldt "Seed: toegang van de beheerder hersteld." Alle sessies zijn dan ingetrokken en tweestapsverificatie staat uit.
+3. **Verwijder meteen `SEED_ADMIN_RESET` en `SEED_ADMIN_PASSWORD`.** Anders zet elke volgende deploy het wachtwoord opnieuw terug.
+4. Log in, kies een eigen wachtwoord en stel tweestapsverificatie opnieuw in.
 
 ## 4. Controle
 
@@ -71,6 +80,7 @@ De app mag nooit als `postgres` verbinden: een superuser omzeilt RLS.
   ```powershell
   $env:E2E_BASE_URL="https://<domein>"; $env:E2E_ORG="<url-naam>"; $env:E2E_EMAIL="<e-mailadres>"
   $env:E2E_PASSWORD=[Net.NetworkCredential]::new("", (Read-Host "Wachtwoord" -AsSecureString)).Password
+  $env:E2E_CODE=Read-Host "Code uit de app (nieuwe, of een herstelcode)"
   npm run test:e2e
   Remove-Item Env:E2E_*
   ```
@@ -110,7 +120,27 @@ Service `backup`: elke nacht om 03:00 UTC een `pg_dump` naar de bucket `lead-crm
 - **Er is geen melding als een back-up mislukt.** Controleer de runs tot die er is met de hand.
 - Bij een nieuwe hoofdversie van Postgres op Railway moeten `docker/backup/Dockerfile`, `docker-compose.yml` en `ci.yml` mee.
 
+## 6. Dagelijkse opschoning
+
+Service `cleanup-cron`: elke dag om 04:00 UTC, een uur na de back-up. Verwijdert leads die langer dan 30 dagen in de prullenbak zitten, oude outbox-events en verlopen sessies. Code: `scripts/jobs/daily-cleanup.ts`.
+
+| Instelling | Waarde |
+|---|---|
+| Bron | dezelfde repo, branch `main` |
+| Region | EU West Metal |
+| Build Command | `npm run db:generate` (geen Next.js-build nodig) |
+| Start Command | `npm run job:cleanup` |
+| Cron Schedule | `0 4 * * *` |
+| Restart Policy | Never |
+| Watch Paths | `scripts/jobs/**`, `src/server/**`, `src/lib/**`, `src/env.ts`, `prisma/**`, `package-lock.json` |
+
+| Variabele | Waarde |
+|---|---|
+| `DATABASE_URL` | `${{web.DATABASE_URL}}` (als `crm_app`; meer heeft de taak niet nodig) |
+
+- **Nu draaien:** `railway cron run --service cleanup-cron --yes`. De log meldt alleen aantallen, bijvoorbeeld "Opschoning: 3 organisaties, 2 leads en 0 outbox-events verwijderd."
+- Gaat het bij een organisatie mis, dan gaan de andere door en eindigt de run als mislukt.
+
 ## Later
 
-- Vanaf N1: een cron-service voor de dagelijkse opschoning.
 - Zodra Railway de pre-deploy- en regiosleutels documenteert in Infrastructure as Code: deze instellingen omzetten naar `.railway/railway.ts`.

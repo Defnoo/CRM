@@ -4,17 +4,18 @@
  * Werkt alleen op localhost. Bestaan de demo-organisaties al, dan komen er hooguit ontbrekende demotaken bij.
  */
 import "dotenv/config";
-import { hashPassword } from "better-auth/crypto";
+import { hashPassword, symmetricEncrypt } from "better-auth/crypto";
 import { generateNKeysBetween } from "fractional-indexing";
 import type { Prisma } from "@/generated/prisma/client";
 import { addDays, today } from "@/lib/dates";
 import { CALL_OUTCOMES, LEAD_SOURCES, type SystemMetadata } from "@/lib/leads";
 import { normalizePhone } from "@/lib/normalize/phone";
+import { getAuth } from "@/server/auth/auth";
 import { basePrisma } from "@/server/db/client";
 import { setTenant } from "@/server/db/tenant-client";
 import { provisionOrganization } from "@/server/system/org-provisioning";
 import { toDbDate, toDbTime } from "@/server/tasks/due";
-import { DEMO_ACCOUNTS, DEMO_ORGANIZATIONS, DEMO_PASSWORD } from "./demo-accounts";
+import { DEMO_ACCOUNTS, DEMO_ORGANIZATIONS, DEMO_PASSWORD, DEMO_TOTP } from "./demo-accounts";
 
 const DAY = 24 * 60 * 60 * 1000;
 const HISTORY_DAYS = 180;
@@ -69,6 +70,15 @@ async function createAccounts() {
     editor: await create(DEMO_ACCOUNTS.editor, "user"),
     viewer: await create(DEMO_ACCOUNTS.viewer, "user"),
   };
+}
+
+async function enableTwoFactor(userId: string) {
+  const { secretConfig: key } = await getAuth().$context;
+  const encrypt = (data: string) => symmetricEncrypt({ key, data });
+  await basePrisma().twoFactor.create({
+    data: { userId, secret: await encrypt(DEMO_TOTP.secret), backupCodes: await encrypt("[]") },
+  });
+  await basePrisma().user.update({ where: { id: userId }, data: { twoFactorEnabled: true } });
 }
 
 type Organization = {
@@ -264,6 +274,7 @@ async function main() {
   }
 
   const users = await createAccounts();
+  if (process.env.DEMO_TWO_FACTOR === "true") await enableTwoFactor(users.consultant);
   for (const [index, { name, slug, share }] of DEMO_ORGANIZATIONS.entries()) {
     const { id: organizationId } = await provisionOrganization({ name, slug, ownerUserId: users.consultant });
     const owners = [users.consultant];

@@ -3,13 +3,16 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { LeadFilters, LeadSort } from "@/lib/lead-filters";
 import { today } from "@/lib/dates";
 import { leadName } from "@/lib/leads";
+import { TRASH_DAYS } from "@/lib/constants";
 import { periodRange } from "@/lib/periods";
+import { BULK_LIMIT } from "@/lib/schemas/lead";
 import type { OrgContext } from "@/server/context/org-context";
 import { receivedIn, wonIn } from "@/server/metrics/definitions";
 import { fromDbDate, fromDbTime } from "@/server/tasks/due";
 
 export const LEADS_PER_PAGE = 50;
 const MAX_SEARCH_WORDS = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Elk woord moet ergens voorkomen, zodat "jan bakkerij" en "Jan de Vries" allebei werken. */
 function searchFilter(query: string): Prisma.LeadWhereInput[] {
@@ -67,6 +70,8 @@ export function toNextTask([task]: { title: string; dueDate: Date; dueTime: Date
   return task ? { title: task.title, dueDate: fromDbDate(task.dueDate), dueTime: fromDbTime(task.dueTime) } : null;
 }
 
+const listOrder = (filters: LeadFilters) => leadOrder(filters.sorteer, filters.richting === "op" ? "asc" : "desc");
+
 export async function listLeads(ctx: OrgContext, filters: LeadFilters) {
   const where = leadWhere(filters, ctx.organization.timezone);
   const total = await ctx.db.lead.count({ where });
@@ -74,7 +79,7 @@ export async function listLeads(ctx: OrgContext, filters: LeadFilters) {
   const page = Math.min(Math.max(1, filters.pagina), pageCount);
   const leads = await ctx.db.lead.findMany({
     where,
-    orderBy: leadOrder(filters.sorteer, filters.richting === "op" ? "asc" : "desc"),
+    orderBy: listOrder(filters),
     skip: (page - 1) * LEADS_PER_PAGE,
     take: LEADS_PER_PAGE,
     select: {
@@ -106,6 +111,82 @@ export async function listLeads(ctx: OrgContext, filters: LeadFilters) {
   };
 }
 export type LeadListItem = Awaited<ReturnType<typeof listLeads>>["leads"][number];
+
+/** De id's van alle leads bij deze filters, hooguit BULK_LIMIT, in de volgorde van de lijst. */
+export async function listLeadIds(ctx: OrgContext, filters: LeadFilters): Promise<string[]> {
+  const leads = await ctx.db.lead.findMany({
+    where: leadWhere(filters, ctx.organization.timezone),
+    orderBy: listOrder(filters),
+    take: BULK_LIMIT,
+    select: { id: true },
+  });
+  return leads.map((lead) => lead.id);
+}
+
+/** Verwijderde leads, de laatste bovenaan. */
+export async function listTrash(ctx: OrgContext, requestedPage: number) {
+  const where = { deletedAt: { not: null } };
+  const total = await ctx.db.lead.count({ where });
+  const pageCount = Math.max(1, Math.ceil(total / LEADS_PER_PAGE));
+  const page = Math.min(Math.max(1, requestedPage), pageCount);
+  const leads = await ctx.db.lead.findMany({
+    where,
+    orderBy: [{ deletedAt: "desc" }, { id: "desc" }],
+    skip: (page - 1) * LEADS_PER_PAGE,
+    take: LEADS_PER_PAGE,
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      company: true,
+      email: true,
+      deletedAt: true,
+      deletedBy: { select: { name: true } },
+    },
+  });
+  return {
+    total,
+    page,
+    pageCount,
+    leads: leads.map(({ id, company, deletedAt, deletedBy, ...lead }) => ({
+      id,
+      name: leadName({ ...lead, company }),
+      company,
+      deletedAt: deletedAt!,
+      deletedBy: deletedBy?.name ?? null,
+      purgeAt: new Date(deletedAt!.getTime() + TRASH_DAYS * DAY_MS),
+    })),
+  };
+}
+
+/** Alle leads bij deze filters met alles wat in de export komt. */
+export function findLeadsForExport(ctx: OrgContext, filters: LeadFilters) {
+  return ctx.db.lead.findMany({
+    where: leadWhere(filters, ctx.organization.timezone),
+    orderBy: listOrder(filters),
+    select: {
+      firstName: true,
+      lastName: true,
+      company: true,
+      jobTitle: true,
+      email: true,
+      phone: true,
+      linkedinUrl: true,
+      website: true,
+      notes: true,
+      receivedAt: true,
+      source: true,
+      sourceDetail: true,
+      lostReasonText: true,
+      lastActivityAt: true,
+      stage: { select: { name: true, type: true } },
+      lostReason: { select: { label: true } },
+      owner: { select: { user: { select: { name: true } } } },
+      tags: { select: { tag: { select: { name: true } } }, orderBy: { tag: { name: "asc" } } },
+    },
+  });
+}
+export type ExportLead = Awaited<ReturnType<typeof findLeadsForExport>>[number];
 
 /** Voor het kiezen van een lead bij een taak. Zonder zoekterm: de nieuwste leads. */
 export async function searchLeads(ctx: OrgContext, query: string) {

@@ -1,16 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { E2E_ADMIN } from "./credentials";
-import { signIn, statusOf, withIp } from "./helpers";
+import { chooseNewPassword, setUpTwoFactor, signIn, statusOf, withIp } from "./helpers";
 
 /** Het "klaar als" van fase V1 (ARCHITECTURE.md §5.2), van begin tot eind in de browser. */
-
-async function chooseNewPassword(page: Page, current: string, next: string) {
-  await expect(page).toHaveURL(/\/wachtwoord-wijzigen$/);
-  await page.getByLabel("Tijdelijk wachtwoord").fill(current);
-  await page.getByLabel("Nieuw wachtwoord", { exact: true }).fill(next);
-  await page.getByLabel("Herhaal nieuw wachtwoord").fill(next);
-  await page.getByRole("button", { name: "Wachtwoord opslaan" }).click();
-}
 
 test("beheerder richt twee klanten in; een klantmedewerker ziet alleen de eigen organisatie", async ({ browser }) => {
   test.setTimeout(120_000);
@@ -29,8 +21,14 @@ test("beheerder richt twee klanten in; een klantmedewerker ziet alleen de eigen 
   await expect(admin).toHaveURL(/\/wachtwoord-wijzigen$/);
   await chooseNewPassword(admin, E2E_ADMIN.temporaryPassword, E2E_ADMIN.password);
 
+  // Daarna is tweestapsverificatie verplicht voor de beheerder.
+  await expect(admin).toHaveURL(/\/tweestaps-instellen$/);
+  await admin.goto("/account");
+  await expect(admin).toHaveURL(/\/tweestaps-instellen$/);
+  const totpKey = await setUpTwoFactor(admin, E2E_ADMIN.password);
+
   // Twee organisaties.
-  await expect(admin).toHaveURL(/\/geen-organisatie$/);
+  await admin.waitForURL(/\/geen-organisatie$/); // wacht ook tot de pagina geladen is
   await admin.getByRole("main").getByRole("button", { name: "Nieuwe organisatie" }).click();
   await admin.getByLabel("Naam", { exact: true }).fill("Bakkerij Jansen & Zn.");
   await expect(admin.getByLabel("Url-naam")).toHaveValue("bakkerij-jansen-zn");
@@ -143,6 +141,6 @@ test("beheerder richt twee klanten in; een klantmedewerker ziet alleen de eigen 
   await admin.getByRole("button", { name: "Accountmenu" }).click();
   await admin.getByRole("menuitem", { name: "Uitloggen" }).click();
   await expect(admin).toHaveURL(/\/login$/);
-  await signIn(admin, E2E_ADMIN.email, E2E_ADMIN.password);
+  await signIn(admin, E2E_ADMIN.email, E2E_ADMIN.password, totpKey);
   await expect(admin).toHaveURL(/\/o\/jansen\/dashboard$/);
 });

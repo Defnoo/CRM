@@ -1,7 +1,7 @@
 import "server-only";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
-import { serverEnv } from "@/env";
+import { databaseUrl } from "@/env";
 
 /**
  * De kale Prisma-client, verbonden als crm_app.
@@ -12,7 +12,7 @@ import { serverEnv } from "@/env";
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
 function createClient(): PrismaClient {
-  const adapter = new PrismaPg({ connectionString: serverEnv().DATABASE_URL });
+  const adapter = new PrismaPg({ connectionString: databaseUrl() });
   return new PrismaClient({ adapter });
 }
 

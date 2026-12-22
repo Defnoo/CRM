@@ -26,3 +26,19 @@ export async function updateOrganization(ctx: OrgContext, input: { name: string;
     throw error;
   }
 }
+
+/** Archiveren maakt alles alleen-lezen (orgAction weigert schrijfacties); er verdwijnt niets. */
+export async function setOrganizationArchived(ctx: OrgContext, { archived }: { archived: boolean }): Promise<void> {
+  const { id, archivedAt } = ctx.organization;
+  if (archived === (archivedAt !== null)) return;
+  const data = { archivedAt: archived ? new Date() : null };
+  await ctx.transaction(async (tx, record) => {
+    await tx.organization.update({ where: { id }, data, select: { id: true } });
+    await record({
+      action: archived ? "organization.archived" : "organization.unarchived",
+      entityType: "Organization",
+      entityId: id,
+      changes: diff({ archivedAt }, data),
+    });
+  });
+}

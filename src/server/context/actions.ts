@@ -28,20 +28,25 @@ async function toResult<T>(where: string, run: () => Promise<T>): Promise<Action
   }
 }
 
-async function requireActionUser(allowPendingPassword = false): Promise<SessionUser> {
+/** Wat er bij de eerste login nog moet gebeuren. Een actie die daarbij hoort, noemt het in `allowPending`. */
+type PendingStep = "password" | "twoFactor";
+
+async function requireActionUser(allowPending: PendingStep[] = []): Promise<SessionUser> {
   const user = await getSessionUser();
   if (!user) throw new AppError(MESSAGES.notSignedIn);
-  if (user.mustChangePassword && !allowPendingPassword) throw new AppError(MESSAGES.mustChangePassword);
+  if (user.mustChangePassword && !allowPending.includes("password")) throw new AppError(MESSAGES.mustChangePassword);
+  if (user.mustSetUpTwoFactor && !allowPending.includes("twoFactor")) throw new AppError(MESSAGES.mustSetUpTwoFactor);
   return user;
 }
 
 /**
  * De enige manier om een Server Action op bedrijfsdata te maken (ARCHITECTURE.md §2.1).
  * De slug bepaalt alleen welke organisatie wordt geprobeerd: het lidmaatschap wordt elke keer
- * opnieuw gecontroleerd. Alle acties zijn schrijfacties, dus een gearchiveerde organisatie weigert ze.
+ * opnieuw gecontroleerd. Alle acties zijn schrijfacties, dus een gearchiveerde organisatie weigert ze
+ * (behalve het terughalen uit het archief: `allowArchived`).
  */
 export function orgAction<S extends z.ZodType, T>(
-  options: { schema: S; permission: Permission },
+  options: { schema: S; permission: Permission; allowArchived?: boolean },
   handler: (ctx: OrgContext, input: z.output<S>) => Promise<T>,
 ) {
   return (orgSlug: string, input: z.input<S>): Promise<ActionResult<T>> =>
@@ -50,19 +55,28 @@ export function orgAction<S extends z.ZodType, T>(
       const context = typeof orgSlug === "string" ? await loadOrgContext(user, orgSlug) : null;
       if (!context) throw new AppError(MESSAGES.organizationNotFound);
       if (!context.can(...options.permission)) throw new AppError(MESSAGES.forbidden);
-      if (context.organization.archivedAt) throw new AppError(MESSAGES.archived);
+      if (context.organization.archivedAt && !options.allowArchived) throw new AppError(MESSAGES.archived);
       return handler(context, parseInput(options.schema, input));
     });
 }
 
+/** Server Action vóór het inloggen (de code van de tweestapsverificatie). Er is dan nog geen gebruiker. */
+export function guestAction<S extends z.ZodType, T>(
+  options: { schema: S },
+  handler: (input: z.output<S>) => Promise<T>,
+) {
+  return (input: z.input<S>): Promise<ActionResult<T>> =>
+    toResult("guestAction", async () => handler(parseInput(options.schema, input)));
+}
+
 /** Server Action zonder organisatie: het eigen account, of (met `platformAdmin`) platformbeheer. */
 export function userAction<S extends z.ZodType, T>(
-  options: { schema: S; platformAdmin?: boolean; allowPendingPassword?: boolean },
+  options: { schema: S; platformAdmin?: boolean; allowPending?: PendingStep[] },
   handler: (user: SessionUser, input: z.output<S>) => Promise<T>,
 ) {
   return (input: z.input<S>): Promise<ActionResult<T>> =>
     toResult("userAction", async () => {
-      const user = await requireActionUser(options.allowPendingPassword);
+      const user = await requireActionUser(options.allowPending);
       if (options.platformAdmin && !user.isPlatformAdmin) throw new AppError(MESSAGES.forbidden);
       return handler(user, parseInput(options.schema, input));
     });

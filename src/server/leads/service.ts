@@ -180,7 +180,10 @@ export async function upsertLeadByEmail(
   }
 }
 
-export async function updateLead(ctx: OrgContext, { leadId, ...input }: UpdateLeadInput): Promise<void> {
+/** `tags` als functie: een wijziging op wat de lead nu heeft (bulkacties). */
+type UpdateLead = Omit<UpdateLeadInput, "tags"> & { tags?: string[] | ((current: string[]) => string[]) };
+
+export async function updateLead(ctx: OrgContext, { leadId, ...input }: UpdateLead): Promise<void> {
   const organizationId = ctx.organization.id;
   try {
     await ctx.transaction(async (tx, record) => {
@@ -193,7 +196,7 @@ export async function updateLead(ctx: OrgContext, { leadId, ...input }: UpdateLe
       });
       if (!before) throw new AppError(LEAD_NOT_FOUND);
 
-      const { tags: tagNames, email, phone, ...rest } = input;
+      const { tags, email, phone, ...rest } = input;
       const data = {
         ...rest,
         ...(email === undefined ? {} : emailFields(email)),
@@ -206,8 +209,9 @@ export async function updateLead(ctx: OrgContext, { leadId, ...input }: UpdateLe
       const changes = diff(before, data);
       const newOwner = changes.ownerId ? await requireAssignableMember(tx, after.ownerId) : null;
 
-      if (tagNames) {
+      if (tags) {
         const current = before.tags.map(({ tag }) => tag);
+        const tagNames = typeof tags === "function" ? tags(current.map((tag) => tag.name)) : tags;
         const next = await resolveTags(tx, organizationId, tagNames);
         const removed = current.filter((tag) => !next.some(({ id }) => id === tag.id));
         const added = next.filter((tag) => !current.some(({ id }) => id === tag.id));
@@ -245,7 +249,7 @@ export async function updateLead(ctx: OrgContext, { leadId, ...input }: UpdateLe
 }
 
 /**
- * De enige manier om een fase te wijzigen: profiel, bord, lijst en later bulkacties. Met `afterId`/`beforeId`
+ * De enige manier om een fase te wijzigen: profiel, bord en bulkacties. Met `afterId`/`beforeId`
  * komt de lead op die plek in de kolom, ook als de fase gelijk blijft; anders bovenaan.
  */
 export async function changeLeadStage(
@@ -349,7 +353,7 @@ export async function softDeleteLead(ctx: OrgContext, { leadId }: { leadId: stri
   });
 }
 
-/** "Ongedaan maken" na het verwijderen. */
+/** "Ongedaan maken" na het verwijderen, en herstellen uit de prullenbak. */
 export async function restoreLead(ctx: OrgContext, { leadId }: { leadId: string }): Promise<void> {
   try {
     await ctx.transaction(async (tx, record) => {
@@ -396,4 +400,16 @@ export async function transferLeads(
     })),
   );
   return leads.length;
+}
+
+/** Wie wanneer hoeveel leads meenam. De gegevens zelf komen niet in de auditlog. */
+export async function recordExport(ctx: OrgContext, count: number): Promise<void> {
+  await ctx.transaction((_tx, record) =>
+    record({
+      action: "leads.exported",
+      entityType: "Organization",
+      entityId: ctx.organization.id,
+      changes: { count: [null, count] },
+    }),
+  );
 }

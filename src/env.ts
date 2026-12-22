@@ -27,3 +27,10 @@ export function serverEnv(): ServerEnv {
   }
   return cached;
 }
+
+/** Alleen de databaseverbinding: een cron-taak heeft de geheimen van de webapp niet nodig en krijgt ze dus niet. */
+export function databaseUrl(): string {
+  const parsed = serverEnvSchema.shape.DATABASE_URL.safeParse(process.env.DATABASE_URL);
+  if (!parsed.success) throw new Error("Ongeldige omgevingsvariabelen: DATABASE_URL");
+  return parsed.data;
+}

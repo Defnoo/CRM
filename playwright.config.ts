@@ -20,6 +20,8 @@ export default defineConfig({
     locale: "nl-NL",
     timezoneId: "Europe/Amsterdam",
     trace: "retain-on-failure",
+    // Een knop die nooit verschijnt faalt zo na 15 seconden, niet pas als de hele test verloopt.
+    actionTimeout: 15_000,
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   // Draait tegen de productiebuild (npm run build vooraf) met een eigen, lege database crm_e2e.
@@ -36,6 +38,7 @@ export default defineConfig({
           SEED_ADMIN_EMAIL: E2E_ADMIN.email,
           SEED_ADMIN_NAME: E2E_ADMIN.name,
           SEED_ADMIN_PASSWORD: E2E_ADMIN.temporaryPassword,
+          DEMO_TWO_FACTOR: "true",
         },
         reuseExistingServer: false,
         timeout: 60_000,

@@ -1,15 +1,16 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
-import { createSerializer } from "nuqs/server";
+import { BulkActionBar } from "./bulk-action-bar";
+import { SelectLeads } from "./lead-selection";
 import { ColorLabel } from "@/components/shared/color-label";
-import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/shared/pagination";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DueLabel } from "@/components/tasks/due-label";
 import { PlanButton } from "@/components/tasks/plan-button";
 import { formatDate, formatDateTime, type DateString } from "@/lib/dates";
-import { leadFilterParsers, type LeadFilters, type LeadSort } from "@/lib/lead-filters";
-import { leadName, SOURCE_LABELS, type LeadSource } from "@/lib/leads";
+import { serializeLeadFilters, type LeadFilters, type LeadSort } from "@/lib/lead-filters";
+import { countLeads, leadName, SOURCE_LABELS, type LeadSource } from "@/lib/leads";
 import { orgPath } from "@/lib/routes";
 import type { TaskItem } from "@/lib/tasks";
 
@@ -28,7 +29,6 @@ type Lead = {
   nextTask: Pick<TaskItem, "title" | "dueDate" | "dueTime"> | null;
 };
 
-const serialize = createSerializer(leadFilterParsers);
 /** Datums beginnen met de nieuwste, tekst met de A. */
 const STARTS_DESCENDING: LeadSort[] = ["contact", "binnen"];
 
@@ -41,6 +41,8 @@ export function LeadTable({
   total,
   page,
   pageCount,
+  canSelect,
+  canExport,
 }: {
   orgSlug: string;
   timezone: string;
@@ -50,6 +52,9 @@ export function LeadTable({
   total: number;
   page: number;
   pageCount: number;
+  /** Vinkjes en bulkacties tonen. Vraagt een LeadSelectionProvider eromheen. */
+  canSelect: boolean;
+  canExport: boolean;
 }) {
   const base = orgPath(orgSlug, "leads");
 
@@ -61,7 +66,7 @@ export function LeadTable({
     return (
       <TableHead className={className} aria-sort={isActive ? (isAscending ? "ascending" : "descending") : undefined}>
         <Link
-          href={serialize(base, { ...filters, sorteer: sort, richting, pagina: null })}
+          href={serializeLeadFilters(base, { ...filters, sorteer: sort, richting, pagina: null })}
           prefetch={false}
           className="inline-flex items-center gap-1 hover:underline"
         >
@@ -78,6 +83,11 @@ export function LeadTable({
         <Table>
           <TableHeader>
             <TableRow>
+              {canSelect && (
+                <TableHead className="w-8">
+                  <SelectLeads ids={leads.map((lead) => lead.id)} label="Hele pagina selecteren" />
+                </TableHead>
+              )}
               {sortHeader("naam", "Naam")}
               {sortHeader("bedrijf", "Bedrijf", "hidden md:table-cell")}
               {sortHeader("fase", "Fase")}
@@ -94,6 +104,11 @@ export function LeadTable({
               const name = leadName(lead);
               return (
                 <TableRow key={lead.id} className="relative">
+                  {canSelect && (
+                    <TableCell className="w-8">
+                      <SelectLeads ids={[lead.id]} label={`${name} selecteren`} />
+                    </TableCell>
+                  )}
                   <TableCell className="max-w-56">
                     {/* De link beslaat de hele rij. */}
                     <Link
@@ -143,37 +158,24 @@ export function LeadTable({
           </TableBody>
         </Table>
       </div>
-      <nav aria-label="Pagina's" className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
-        <span>
-          {total.toLocaleString("nl-NL")} {total === 1 ? "lead" : "leads"}
-        </span>
-        {pageCount > 1 && (
-          <span className="flex items-center gap-2">
-            <PageLink href={page > 1 ? serialize(base, { ...filters, pagina: page - 1 }) : undefined}>Vorige</PageLink>
-            Pagina {page} van {pageCount}
-            <PageLink href={page < pageCount ? serialize(base, { ...filters, pagina: page + 1 }) : undefined}>
-              Volgende
-            </PageLink>
-          </span>
+      <Pagination
+        page={page}
+        pageCount={pageCount}
+        hrefFor={(pagina) => serializeLeadFilters(base, { ...filters, pagina })}
+      >
+        {countLeads(total)}
+        {canExport && (
+          // Een gewone link: de browser moet downloaden en Next.js mag hem niet vooraf laden.
+          <a
+            href={serializeLeadFilters(`${base}/export`, { ...filters, pagina: null })}
+            download
+            className="ml-3 underline-offset-4 hover:text-foreground hover:underline"
+          >
+            Exporteren als CSV
+          </a>
         )}
-      </nav>
+      </Pagination>
+      {canSelect && <BulkActionBar total={total} />}
     </>
-  );
-}
-
-function PageLink({ href, children }: { href?: string; children: ReactNode }) {
-  if (!href) {
-    return (
-      <Button variant="outline" size="sm" disabled>
-        {children}
-      </Button>
-    );
-  }
-  return (
-    <Button asChild variant="outline" size="sm">
-      <Link href={href} prefetch={false}>
-        {children}
-      </Link>
-    </Button>
   );
 }

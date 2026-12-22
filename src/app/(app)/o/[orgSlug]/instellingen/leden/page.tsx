@@ -15,9 +15,7 @@ export default async function MembersPage({ params }: PageProps<"/o/[orgSlug]/in
       <CardHeader>
         <CardTitle>Leden</CardTitle>
         <CardDescription>Wie toegang heeft tot {ctx.organization.name}.</CardDescription>
-        <CardAction>
-          <AddMemberDialog orgSlug={ctx.organization.slug} />
-        </CardAction>
+        <CardAction>{!ctx.organization.archivedAt && <AddMemberDialog orgSlug={ctx.organization.slug} />}</CardAction>
       </CardHeader>
       <CardContent>
         <MemberList orgSlug={ctx.organization.slug} members={members} />

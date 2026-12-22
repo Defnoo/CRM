@@ -15,6 +15,7 @@ export class AppError extends Error {
 export const MESSAGES = {
   notSignedIn: "Je bent uitgelogd. Log opnieuw in.",
   mustChangePassword: "Kies eerst een nieuw wachtwoord.",
+  mustSetUpTwoFactor: "Stel eerst tweestapsverificatie in.",
   organizationNotFound: "Deze organisatie bestaat niet of je hebt geen toegang.",
   forbidden: "Je hebt geen rechten voor deze actie.",
   archived: "Deze organisatie is gearchiveerd en kan niet worden gewijzigd.",

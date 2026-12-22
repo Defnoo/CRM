@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeftIcon } from "lucide-react";
+import { ArchivedNotice } from "@/components/org/archived-notice";
 import { NewLeadButton } from "@/components/leads/quick-lead";
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -37,6 +38,7 @@ export function Page({ title, back, isFullHeight = false, children }: PageProps)
           isFullHeight ? "h-[calc(100svh-3.5rem)] overflow-y-auto pb-2 md:pb-4" : "flex-1 max-md:pb-20",
         )}
       >
+        <ArchivedNotice />
         {children}
       </main>
     </>

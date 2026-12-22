@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ChangePasswordForm } from "@/components/auth/change-password-form";
+import { TwoFactorCard } from "@/components/auth/two-factor-card";
 import { AppShell } from "@/components/shell/app-shell";
 import { Page } from "@/components/shell/page";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,6 +30,7 @@ export default async function AccountPage() {
             <ChangePasswordForm />
           </CardContent>
         </Card>
+        <TwoFactorCard isEnabled={user.hasTwoFactor} isRequired={user.isPlatformAdmin} />
       </Page>
     </AppShell>
   );

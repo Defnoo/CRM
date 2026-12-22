@@ -61,7 +61,10 @@ export async function createMemberAccount(
   return { temporaryPassword };
 }
 
-/** Nieuw tijdelijk wachtwoord; alle sessies van de gebruiker vervallen direct. */
+/**
+ * Nieuw tijdelijk wachtwoord; alle sessies van de gebruiker vervallen direct. Tweestapsverificatie gaat uit, anders
+ * komt iemand die ook zijn telefoon kwijt is er niet meer in.
+ */
 export async function resetToTemporaryPassword(
   actor: Actor,
   { memberId, userId }: { memberId: string; userId: string },
@@ -70,7 +73,8 @@ export async function resetToTemporaryPassword(
   const password = await hashPassword(temporaryPassword);
 
   await basePrisma().$transaction(async (tx) => {
-    await tx.user.update({ where: { id: userId }, data: { mustChangePassword: true } });
+    await tx.user.update({ where: { id: userId }, data: { mustChangePassword: true, twoFactorEnabled: false } });
+    await tx.twoFactor.deleteMany({ where: { userId } });
     await tx.account.update({
       where: { providerId_accountId: { providerId: "credential", accountId: userId } },
       data: { password },

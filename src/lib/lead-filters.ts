@@ -1,4 +1,11 @@
-import { createLoader, parseAsArrayOf, parseAsInteger, parseAsString, parseAsStringLiteral } from "nuqs/server";
+import {
+  createLoader,
+  createSerializer,
+  parseAsArrayOf,
+  parseAsInteger,
+  parseAsString,
+  parseAsStringLiteral,
+} from "nuqs/server";
 import { LEAD_SOURCES } from "@/lib/leads";
 import { PERIODS } from "@/lib/periods";
 
@@ -23,6 +30,7 @@ export const leadFilterParsers = {
 };
 
 export const loadLeadFilters = createLoader(leadFilterParsers);
+export const serializeLeadFilters = createSerializer(leadFilterParsers);
 export type LeadFilters = Awaited<ReturnType<typeof loadLeadFilters>>;
 
 export function hasLeadFilters(filters: LeadFilters): boolean {

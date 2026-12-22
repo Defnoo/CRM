@@ -5,6 +5,8 @@ import { FormError } from "@/components/shared/form-error";
 import { FormField } from "@/components/shared/form-field";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
+import { useAction } from "@/hooks/use-action";
+import { verifySignInCodeAction } from "@/server/account/actions";
 
 const ERRORS: Record<number, string> = {
   400: "E-mailadres of wachtwoord klopt niet.",
@@ -13,7 +15,22 @@ const ERRORS: Record<number, string> = {
   429: "Te veel pogingen. Wacht een minuut en probeer het opnieuw.",
 };
 
+/** Volledige navigatie, zodat er niets van een vorige gebruiker in het geheugen blijft. */
+function openApp() {
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+  window.location.assign("/");
+}
+
 export function LoginForm() {
+  const [needsCode, setNeedsCode] = useState(false);
+  return needsCode ? (
+    <CodeStep onBack={() => setNeedsCode(false)} />
+  ) : (
+    <PasswordStep onCodeNeeded={() => setNeedsCode(true)} />
+  );
+}
+
+function PasswordStep({ onCodeNeeded }: { onCodeNeeded: () => void }) {
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -30,9 +47,9 @@ export function LoginForm() {
         body: JSON.stringify({ email: form.get("email"), password: form.get("wachtwoord") }),
       });
       if (response.ok) {
-        // Volledige navigatie, zodat er niets van een vorige gebruiker in het geheugen blijft.
-        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-        window.location.assign("/");
+        const { twoFactorRedirect } = (await response.json()) as { twoFactorRedirect?: boolean };
+        if (twoFactorRedirect) onCodeNeeded();
+        else openApp();
         return;
       }
       setError(ERRORS[response.status] ?? "Er ging iets mis. Probeer het opnieuw.");
@@ -54,6 +71,42 @@ export function LoginForm() {
         <p className="text-center text-sm text-muted-foreground">
           Wachtwoord vergeten? Vraag je contactpersoon om een nieuw tijdelijk wachtwoord.
         </p>
+      </FieldGroup>
+    </form>
+  );
+}
+
+function CodeStep({ onBack }: { onBack: () => void }) {
+  const { run, isPending, error, fieldErrors } = useAction();
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const code = String(new FormData(event.currentTarget).get("code") ?? "");
+    run(() => verifySignInCodeAction({ code }), openApp);
+  }
+
+  return (
+    <form method="post" onSubmit={handleSubmit}>
+      <FieldGroup>
+        <FormError>{error}</FormError>
+        <FormField
+          id="code"
+          label="Code"
+          autoComplete="one-time-code"
+          autoCapitalize="none"
+          spellCheck={false}
+          maxLength={20}
+          required
+          autoFocus
+          description="De 6 cijfers uit je authenticator-app. Telefoon kwijt? Vul dan een herstelcode in."
+          error={fieldErrors.code}
+        />
+        <Button type="submit" disabled={isPending}>
+          {isPending ? "Bezig met controleren…" : "Inloggen"}
+        </Button>
+        <Button type="button" variant="link" size="sm" onClick={onBack}>
+          Terug
+        </Button>
       </FieldGroup>
     </form>
   );

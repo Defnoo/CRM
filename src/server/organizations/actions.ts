@@ -1,11 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { organizationSchema } from "@/lib/schemas/organization";
+import { archiveOrganizationSchema, organizationSchema } from "@/lib/schemas/organization";
 import { orgAction, userAction } from "@/server/context/actions";
 import { isUniqueViolation } from "@/server/context/errors";
 import { provisionOrganization } from "@/server/system/org-provisioning";
-import { slugTakenError, updateOrganization } from "./service";
+import { setOrganizationArchived, slugTakenError, updateOrganization } from "./service";
 
 export const createOrganizationAction = userAction(
   { schema: organizationSchema, platformAdmin: true },
@@ -27,5 +27,13 @@ export const updateOrganizationAction = orgAction(
     const result = await updateOrganization(ctx, input);
     revalidatePath("/", "layout");
     return result;
+  },
+);
+
+export const archiveOrganizationAction = orgAction(
+  { schema: archiveOrganizationSchema, permission: ["organization", "archive"], allowArchived: true },
+  async (ctx, input) => {
+    await setOrganizationArchived(ctx, input);
+    revalidatePath("/", "layout");
   },
 );

@@ -1,5 +1,10 @@
 import type { AssignableRole, OrgRole } from "@/server/auth/permissions";
 
+export const APP_NAME = "Lead-CRM";
+
+/** Zo lang blijft een verwijderde lead te herstellen. Staat ook in purge_deleted_leads() in de database. */
+export const TRASH_DAYS = 30;
+
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
 

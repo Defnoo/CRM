@@ -68,7 +68,7 @@ export function MemberList({ orgSlug, members }: { orgSlug: string; members: Mem
   const { run, reset, isPending, error } = useAction();
   const [confirmation, setConfirmation] = useState<Confirmation>();
   const [transferTo, setTransferTo] = useState("");
-  const { options } = useOrg();
+  const { options, isArchived } = useOrg();
   const [newPassword, setNewPassword] = useState<{ name: string; password: string }>();
 
   function closeConfirmation() {
@@ -140,8 +140,8 @@ export function MemberList({ orgSlug, members }: { orgSlug: string; members: Mem
                 <div className="text-muted-foreground">{member.email}</div>
               </TableCell>
               <TableCell>
-                {member.role === "owner" ? (
-                  ROLE_LABELS.owner
+                {member.role === "owner" || isArchived ? (
+                  ROLE_LABELS[member.role]
                 ) : (
                   <RoleSelect
                     aria-label={`Rol van ${member.name}`}
@@ -156,7 +156,7 @@ export function MemberList({ orgSlug, members }: { orgSlug: string; members: Mem
                 )}
               </TableCell>
               <TableCell>
-                {member.role !== "owner" && (
+                {member.role !== "owner" && !isArchived && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button variant="ghost" size="icon-sm" aria-label={`Acties voor ${member.name}`}>

@@ -19,7 +19,8 @@ export type RecordEntry = {
 };
 
 export type RecordFn = (...entries: RecordEntry[]) => Promise<void>;
-export type RecordActor = { type: "USER"; userId: string };
+/** SYSTEM: de dagelijkse opschoning. */
+export type RecordActor = { type: "USER"; userId: string } | { type: "SYSTEM"; userId: null };
 
 /**
  * Legt vast wat er gebeurde: auditregel, eventueel een tijdlijnregel en een outbox-event. Bestaat alleen

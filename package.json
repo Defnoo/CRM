@@ -20,7 +20,8 @@
     "db:seed": "tsx prisma/seed/index.ts",
     "db:seed:dev": "tsx --conditions=react-server prisma/seed/dev.ts",
     "db:release": "npm run db:deploy && npm run db:seed",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "job:cleanup": "tsx --conditions=react-server scripts/jobs/daily-cleanup.ts"
   },
   "dependencies": {
     "@date-fns/tz": "^1.5.0",
@@ -51,6 +52,7 @@
     "sonner": "^2.0.8",
     "tsx": "^4.23.16",
     "tw-animate-css": "^1.5.0",
+    "uqr": "^0.1.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {

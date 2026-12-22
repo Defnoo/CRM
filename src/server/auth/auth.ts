@@ -2,16 +2,16 @@ import "server-only";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
-import { admin, organization } from "better-auth/plugins";
+import { admin, organization, twoFactor } from "better-auth/plugins";
 import { serverEnv } from "@/env";
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/lib/constants";
+import { APP_NAME, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/lib/constants";
 import { basePrisma } from "@/server/db/client";
 import { accessControl, orgRoles } from "./permissions";
 
 function createAuth() {
   const env = serverEnv();
   return betterAuth({
-    appName: "Lead-CRM",
+    appName: APP_NAME,
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
     database: prismaAdapter(basePrisma(), { provider: "postgresql", transaction: true }),
@@ -43,6 +43,8 @@ function createAuth() {
     plugins: [
       admin(),
       organization({ ac: accessControl, roles: orgRoles, creatorRole: "owner", allowUserToCreateOrganization: false }),
+      // Alleen een authenticator-app. Bij het inloggen maximaal 5 codes per poging; na 10 foute codes 15 minuten dicht.
+      twoFactor(),
       nextCookies(), // moet de laatste zijn
     ],
   });

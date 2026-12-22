@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { DEMO_ACCOUNTS, DEMO_PASSWORD } from "../../prisma/seed/demo-accounts";
+import { DEMO_ACCOUNTS, DEMO_PASSWORD, DEMO_TOTP } from "../../prisma/seed/demo-accounts";
 import { addLead, choose, followUp, signIn, timeline, unique, withIp } from "./helpers";
 
 /**
- * De hoofdflows in één keer, ook tegen productie: E2E_BASE_URL, E2E_EMAIL, E2E_PASSWORD en E2E_ORG (de url-naam van
+ * De hoofdflows in één keer, ook tegen productie: E2E_BASE_URL, E2E_EMAIL, E2E_PASSWORD, E2E_CODE en E2E_ORG (de url-naam van
  * een testorganisatie waar het account eigenaar van is). Maakt twee leads aan en verwijdert ze weer.
  */
 const isRemote = !!process.env.E2E_BASE_URL;
@@ -21,7 +21,16 @@ test("inloggen, lead, contactmoment, taak, winnen, dashboard, bord, import en ve
   const name = `Rooktest${id}`;
   const imported = `Rookimport${id}`;
 
-  await signIn(page, E2E_EMAIL!, E2E_PASSWORD!);
+  if (isRemote) {
+    // De code uit de app is maar kort geldig: vraag hem op vlak voordat de test begint. Een herstelcode kan ook.
+    await signIn(page, E2E_EMAIL!, E2E_PASSWORD!);
+    if (process.env.E2E_CODE) {
+      await page.getByLabel("Code", { exact: true }).fill(process.env.E2E_CODE);
+      await page.getByRole("button", { name: "Inloggen" }).click();
+    }
+  } else {
+    await signIn(page, E2E_EMAIL!, E2E_PASSWORD!, DEMO_TOTP.key);
+  }
   await page.waitForURL(/\/o\/|\/geen-organisatie/);
   await addLead(page, name, `${name}@voorbeeld.test`, org);
   const leadUrl = page.url();

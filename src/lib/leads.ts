@@ -65,3 +65,8 @@ type NamedLead = {
 export function leadName({ firstName, lastName, company, email }: NamedLead): string {
   return [firstName, lastName].filter(Boolean).join(" ") || company || email || "Naamloze lead";
 }
+
+/** "1 lead", "1.250 leads" */
+export function countLeads(count: number): string {
+  return `${count.toLocaleString("nl-NL")} ${count === 1 ? "lead" : "leads"}`;
+}
